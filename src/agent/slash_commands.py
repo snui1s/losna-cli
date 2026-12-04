@@ -499,7 +499,6 @@ def _mask_key(key):
 
 def _cmd_key(user_input):
     """/key [openrouter|tavily] — view or change API keys."""
-    import getpass
     from . import tools
 
     names = {
@@ -516,7 +515,14 @@ def _cmd_key(user_input):
     current = getattr(config, env_name, "")
     print(f"\nCurrent {display}: \033[1;36m{_mask_key(current)}\033[0m")
     try:
-        new_key = getpass.getpass(f"Enter new {display} (hidden, blank to cancel): ").strip()
+        # Use a throwaway prompt_toolkit session: getpass fights the app's
+        # session for the Windows console, and passing is_password/completer
+        # to the shared session would stick to it permanently (all later input masked).
+        from prompt_toolkit import PromptSession
+        new_key = PromptSession().prompt(
+            f"Enter new {display} (hidden, blank to cancel): ",
+            is_password=True,
+        ).strip()
     except (EOFError, KeyboardInterrupt):
         new_key = ""
     if not new_key:
