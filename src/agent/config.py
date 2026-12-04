@@ -190,6 +190,24 @@ def enable_skill(skill_name: str):
     save_global_config()
 
 
+def set_api_key(env_name: str, value: str):
+    """
+    Updates an API key at runtime and persists it to ~/.losnarc.
+
+    Args:
+        env_name (str): 'OPENROUTER_API_KEY' or 'TAVILY_API_KEY'.
+        value (str): The new key.
+    """
+    global OPENROUTER_API_KEY, TAVILY_API_KEY
+    global_config[env_name] = value
+    if env_name == "OPENROUTER_API_KEY":
+        OPENROUTER_API_KEY = value
+    elif env_name == "TAVILY_API_KEY":
+        TAVILY_API_KEY = value
+        global_config["TAVILY_ENABLED"] = True
+    save_global_config()
+
+
 # Dynamically resolve keys
 # OpenRouter is required, so we prompt if missing
 OPENROUTER_API_KEY = get_or_prompt_key("OPENROUTER_API_KEY", "OpenRouter API Key")
