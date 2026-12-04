@@ -18,12 +18,31 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     exit 1
 }
 
+# Find a working Python 3.10+. Skips the Microsoft Store alias stub, which
+# exists on PATH but fails when run.
 $pythonCmd = $null
-if (Get-Command python3 -ErrorAction SilentlyContinue) { $pythonCmd = "python3" }
-elseif (Get-Command python -ErrorAction SilentlyContinue) { $pythonCmd = "python" }
+$pythonArgs = @()
+$candidates = @(
+    @{ Cmd = "py";      Args = @("-3") },
+    @{ Cmd = "python";  Args = @() },
+    @{ Cmd = "python3"; Args = @() }
+)
+foreach ($c in $candidates) {
+    $found = Get-Command $c.Cmd -ErrorAction SilentlyContinue
+    if (-not $found) { continue }
+    try {
+        $ok = & $c.Cmd @($c.Args) -c "import sys; print(int(sys.version_info >= (3, 10)))" 2>$null
+        if ($LASTEXITCODE -eq 0 -and "$ok".Trim() -eq "1") {
+            $pythonCmd = $c.Cmd
+            $pythonArgs = $c.Args
+            break
+        }
+    } catch { }
+}
 
 if (-not $pythonCmd) {
-    Write-Host "  [ERROR] Python 3.10+ is required. Install from https://python.org" -ForegroundColor Red
+    Write-Host "  [ERROR] Python 3.10+ is required (the Microsoft Store 'python' shortcut does not count)." -ForegroundColor Red
+    Write-Host "          Install from https://python.org and tick 'Add python.exe to PATH'." -ForegroundColor Red
     exit 1
 }
 
@@ -41,13 +60,21 @@ if (Test-Path (Join-Path $INSTALL_DIR ".git")) {
 
 # --- Create venv ---
 Write-Host "  [2/4] Creating virtual environment..." -ForegroundColor Cyan
-& $pythonCmd -m venv (Join-Path $INSTALL_DIR ".venv")
+& $pythonCmd @pythonArgs -m venv (Join-Path $INSTALL_DIR ".venv")
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  [ERROR] Failed to create virtual environment." -ForegroundColor Red
+    exit 1
+}
 
 # --- Ensure pip exists and install package ---
 Write-Host "  [3/4] Installing dependencies..." -ForegroundColor Cyan
 $venvPython = Join-Path $INSTALL_DIR ".venv\Scripts\python.exe"
 & $venvPython -m ensurepip --upgrade 2>$null
 & $venvPython -m pip install --quiet -e $INSTALL_DIR
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  [ERROR] pip install failed." -ForegroundColor Red
+    exit 1
+}
 
 # --- Create wrapper command & add to PATH ---
 Write-Host "  [4/4] Creating losna command..." -ForegroundColor Cyan

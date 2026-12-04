@@ -730,7 +730,7 @@ def get_user_input(skills):
         '/search', '/model', '/readonly', '/diff', '/enter2confirm',
         '/pin', '/unpin', '/pins', '/export', '/clear', '/ls', '/cd',
         '/init-ai', '/max_tool_calls', '/timeout', '/usage',
-        '/logs', '/log'
+        '/logs', '/log', '/key'
     ]
     for s in skills:
         words.append(f"/{s['name']}")

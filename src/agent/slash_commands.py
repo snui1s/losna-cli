@@ -30,7 +30,7 @@ RESERVED_COMMANDS = {
     '/max_tool_calls', '/max_tools', '/maxtools', '/max_tool_call',
     '/timeout',
     '/usage',
-    '/logs', '/log'
+    '/logs', '/log', '/key', '/apikey'
 }
 
 
@@ -103,6 +103,8 @@ def handle_slash_command(user_input, ctx):
         return _cmd_plugin(user_input, ctx)
     if command == "/model":
         return _cmd_model(user_input)
+    if command in ("/key", "/apikey"):
+        return _cmd_key(user_input)
     if command == "/readonly":
         return _cmd_readonly(user_input, ctx)
     if command == "/diff":
@@ -150,6 +152,7 @@ def _cmd_help(ctx):
     print("  /delete_session <id> - Delete an existing chat session by its ID")
     print("  /history [id]  - View the chat logs and tool call history for a session (defaults to current)")
     print("  /model         - View current OpenRouter model or switch to a new model ID")
+    print("  /key [openrouter|tavily] - View (masked) or change an API key")
     print("  /readonly      - Toggle Read-Only Mode (blocks file modification & shell execution)")
     print("  /diff [file|session] - View colored git diff for a file or session memory state")
     print("  /enter2confirm - Toggle double-Enter requirement before sending prompts to AI")
@@ -484,6 +487,48 @@ def _cmd_model(user_input):
         config.update_model_name(new_model)
     else:
         print("Model change canceled.")
+    print()
+    return True
+
+
+def _mask_key(key):
+    if not key:
+        return "(not set)"
+    return key[:6] + "..." + key[-4:] if len(key) > 12 else "***"
+
+
+def _cmd_key(user_input):
+    """/key [openrouter|tavily] — view or change API keys."""
+    import getpass
+    from . import tools
+
+    names = {
+        "openrouter": ("OPENROUTER_API_KEY", "OpenRouter API Key"),
+        "tavily": ("TAVILY_API_KEY", "Tavily API Key"),
+    }
+    parts = user_input.split()
+    target = parts[1].lower() if len(parts) > 1 else "openrouter"
+    if target not in names:
+        print("Usage: /key [openrouter|tavily]\n")
+        return True
+
+    env_name, display = names[target]
+    current = getattr(config, env_name, "")
+    print(f"\nCurrent {display}: \033[1;36m{_mask_key(current)}\033[0m")
+    try:
+        new_key = getpass.getpass(f"Enter new {display} (hidden, blank to cancel): ").strip()
+    except (EOFError, KeyboardInterrupt):
+        new_key = ""
+    if not new_key:
+        print("Key change canceled.\n")
+        return True
+
+    config.set_api_key(env_name, new_key)
+    if env_name == "TAVILY_API_KEY":
+        tools.TAVILY_API_KEY = new_key
+    print(f"\033[1;32m{display} updated and saved to {config.home_config_path}\033[0m")
+    if os.environ.get(env_name):
+        print(f"\033[1;33mWarning: environment variable {env_name} is set and overrides the saved key on next start.\033[0m")
     print()
     return True
 
