@@ -226,3 +226,33 @@ def test_superseded_fact_no_longer_blocks_later_adds():
     index.add("Editor is Neovim", [0.0, 1.0])
     assert not index.is_duplicate("Uses VS Code for notebooks", [0.99, 0.05])
     assert index.is_duplicate("Likes Neovim", [0.02, 1.0])
+
+
+# --- YAML-style FACTS fallback (observed from a real model response) ----------
+
+def test_parse_compaction_accepts_yaml_style_facts():
+    raw = (
+        "SUMMARY: user said hi.\n"
+        "FACTS:\n"
+        "- action: SKIP\n"
+        "  text: Existing project fact.\n"
+        "- action: ADD\n"
+        "  text: The user's name is Sam.\n"
+        "  is_pinned: true\n"
+        "- action: SUPERSEDE\n"
+        '  old: "User likes React"\n'
+        '  text: "User likes Vue"\n'
+    )
+    summary, facts = memory._parse_compaction_response(raw)
+    assert summary == "user said hi."
+    assert facts == [
+        {"action": "SKIP", "text": "Existing project fact."},
+        {"action": "ADD", "text": "The user's name is Sam.", "is_pinned": True},
+        {"action": "SUPERSEDE", "old": "User likes React", "text": "User likes Vue"},
+    ]
+
+
+def test_parse_compaction_unrecognizable_facts_gives_empty(capsys):
+    _, facts = memory._parse_compaction_response("SUMMARY: x\nFACTS: not json at all")
+    assert facts == []
+    assert "Could not parse FACTS" in capsys.readouterr().out

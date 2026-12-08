@@ -28,6 +28,43 @@ def _extract_json_array(text):
     return cleaned
 
 
+def _parse_yaml_like_facts(text):
+    """
+    Fallback for models that answer FACTS as a YAML-style list instead of the requested JSON:
+
+        - action: ADD
+          text: The user's name is Sam.
+          is_pinned: true
+
+    Returns a list of fact dicts (only the known keys); [] if nothing recognizable is found.
+    """
+    known = {"action", "text", "old", "is_pinned"}
+    items = []
+    current = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped in ("[", "]"):
+            continue
+        if stripped.startswith("- "):
+            current = {}
+            items.append(current)
+            stripped = stripped[2:].strip()
+        if current is None or ":" not in stripped:
+            continue
+        key, _, value = stripped.partition(":")
+        key = key.strip().strip("\"'").lower()
+        if key not in known:
+            continue
+        value = value.strip().strip(",").strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if key == "is_pinned":
+            current[key] = value.lower() == "true"
+        else:
+            current[key] = value
+    return [i for i in items if i.get("action") or i.get("text")]
+
+
 def _parse_compaction_response(raw_text):
     """
     Split a combined 'SUMMARY: ... FACTS: [...]' response into (summary, facts).
@@ -58,9 +95,15 @@ def _parse_compaction_response(raw_text):
                         facts.append(item)
                     elif isinstance(item, str) and item.strip():
                         facts.append({"action": "ADD", "text": item.strip()})
-        except Exception:
-            print("  [Warning]: Could not parse FACTS JSON from LLM response.")
-            facts = []
+        except Exception as exc:
+            # Keep the raw model output in the log (not on screen) so the failure can be diagnosed.
+            logger.warning("FACTS JSON parse failed (%s). Raw FACTS section (first 1500 chars): %r",
+                           exc, facts_part.strip()[:1500])
+            facts = _parse_yaml_like_facts(facts_part)
+            if facts:
+                logger.info("Recovered %d facts from a YAML-style FACTS section", len(facts))
+            else:
+                print("  [Warning]: Could not parse FACTS JSON from LLM response.")
     elif raw_text.strip().upper().startswith("SUMMARY:"):
         summary = raw_text.strip()[len("SUMMARY:"):].strip()
 
@@ -149,7 +192,7 @@ def compact_memory(conversation_history, max_active_messages, keep_recent, model
             f"--- EXISTING FACTS IN MEMORY DATABASE ---\n{existing_facts_block}\n\n"
             "Read the messages below and respond in EXACTLY this format:\n\n"
             "SUMMARY: <a concise summary of the key context from these messages>\n"
-            "FACTS: <a JSON array of objects with keys:\n"
+            "FACTS: <a valid JSON array (square brackets, double-quoted keys; NOT YAML, NOT a bullet list) of objects with keys:\n"
             "  - \"action\": \"ADD\" | \"SUPERSEDE\" | \"SKIP\"\n"
             "  - \"text\": \"<new or updated fact sentence>\"\n"
             "  - \"old\": \"<exact text of old fact being replaced>\" (ONLY required if action is \"SUPERSEDE\")\n"
