@@ -5,7 +5,7 @@ and so a fresh checkout (CI) has the schema initialized.
 """
 
 import pytest
-from src.agent import db
+from src.agent import db, memory
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -15,3 +15,9 @@ def initialize_test_database(tmp_path_factory):
     db.init_db()
     yield
     db.DB_PATH = original
+
+
+@pytest.fixture(autouse=True)
+def inline_memory_consolidation(monkeypatch):
+    """Run memory consolidation inline so no background thread outlives a test's mocks."""
+    monkeypatch.setattr(memory, "BACKGROUND_CONSOLIDATION", False)

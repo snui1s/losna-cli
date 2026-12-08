@@ -1,8 +1,12 @@
 import os
 import time
 import json
+import threading
 from openrouter import OpenRouter
 from . import db
+from .logger import get_logger
+
+logger = get_logger(__name__)
 
 def _extract_json_array(text):
     """
@@ -22,6 +26,43 @@ def _extract_json_array(text):
     if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
         return cleaned[start_idx : end_idx + 1]
     return cleaned
+
+
+def _parse_yaml_like_facts(text):
+    """
+    Fallback for models that answer FACTS as a YAML-style list instead of the requested JSON:
+
+        - action: ADD
+          text: The user's name is Sam.
+          is_pinned: true
+
+    Returns a list of fact dicts (only the known keys); [] if nothing recognizable is found.
+    """
+    known = {"action", "text", "old", "is_pinned"}
+    items = []
+    current = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped in ("[", "]"):
+            continue
+        if stripped.startswith("- "):
+            current = {}
+            items.append(current)
+            stripped = stripped[2:].strip()
+        if current is None or ":" not in stripped:
+            continue
+        key, _, value = stripped.partition(":")
+        key = key.strip().strip("\"'").lower()
+        if key not in known:
+            continue
+        value = value.strip().strip(",").strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if key == "is_pinned":
+            current[key] = value.lower() == "true"
+        else:
+            current[key] = value
+    return [i for i in items if i.get("action") or i.get("text")]
 
 
 def _parse_compaction_response(raw_text):
@@ -54,13 +95,72 @@ def _parse_compaction_response(raw_text):
                         facts.append(item)
                     elif isinstance(item, str) and item.strip():
                         facts.append({"action": "ADD", "text": item.strip()})
-        except Exception:
-            print("  [Warning]: Could not parse FACTS JSON from LLM response.")
-            facts = []
+        except Exception as exc:
+            # Keep the raw model output in the log (not on screen) so the failure can be diagnosed.
+            logger.warning("FACTS JSON parse failed (%s). Raw FACTS section (first 1500 chars): %r",
+                           exc, facts_part.strip()[:1500])
+            facts = _parse_yaml_like_facts(facts_part)
+            if facts:
+                logger.info("Recovered %d facts from a YAML-style FACTS section", len(facts))
+            else:
+                print("  [Warning]: Could not parse FACTS JSON from LLM response.")
     elif raw_text.strip().upper().startswith("SUMMARY:"):
         summary = raw_text.strip()[len("SUMMARY:"):].strip()
 
     return summary, facts
+
+
+def _apply_extracted_facts(extracted_facts, session_id):
+    """
+    Applies the LLM's ADD / SUPERSEDE / SKIP decisions to long-term memory.
+
+    Network and disk work is batched: all new texts are embedded in ONE API call and the
+    existing memory is loaded ONCE, then reused for every duplicate check. Facts saved earlier
+    in the same batch count as known, so near-duplicates inside one batch are also skipped.
+
+    Returns:
+        tuple[int, int, int, int]: (saved, superseded, skipped, auto_pinned)
+    """
+    parsed = []
+    for item in extracted_facts:
+        action = str(item.get("action", "ADD")).upper()
+        text = str(item.get("text", "")).strip()
+        old_text = str(item.get("old", "")).strip()
+        is_pinned = bool(item.get("is_pinned", False))
+        parsed.append((action, text, old_text, is_pinned))
+
+    texts_to_embed = []
+    for action, text, old_text, _pinned in parsed:
+        if text and ((action == "SUPERSEDE" and old_text) or action == "ADD") and text not in texts_to_embed:
+            texts_to_embed.append(text)
+    vectors = dict(zip(texts_to_embed, db.embed_facts(texts_to_embed)))
+    index = db.load_memory_index() if texts_to_embed else None
+
+    saved = superseded = skipped = pinned_cnt = 0
+    for action, text, old_text, is_pinned in parsed:
+        if is_pinned:
+            pinned_cnt += 1
+        vec = vectors.get(text)
+
+        if action == "SUPERSEDE" and old_text:
+            db.delete_fact_by_text(old_text, replaced_by_text=text)
+            if index is not None:
+                index.remove_text(old_text)
+            if text:
+                db.save_memory_fact(text, session_id, is_pinned=is_pinned, vector=vec)
+                index.add(text, vec)
+                superseded += 1
+        elif action == "ADD" and text:
+            if not index.is_duplicate(text, vec):
+                db.save_memory_fact(text, session_id, is_pinned=is_pinned, vector=vec)
+                index.add(text, vec)
+                saved += 1
+            else:
+                skipped += 1
+        elif action == "SKIP":
+            skipped += 1
+
+    return saved, superseded, skipped, pinned_cnt
 
 
 def compact_memory(conversation_history, max_active_messages, keep_recent, model_name, system_prompt, session_id=None):
@@ -92,7 +192,7 @@ def compact_memory(conversation_history, max_active_messages, keep_recent, model
             f"--- EXISTING FACTS IN MEMORY DATABASE ---\n{existing_facts_block}\n\n"
             "Read the messages below and respond in EXACTLY this format:\n\n"
             "SUMMARY: <a concise summary of the key context from these messages>\n"
-            "FACTS: <a JSON array of objects with keys:\n"
+            "FACTS: <a valid JSON array (square brackets, double-quoted keys; NOT YAML, NOT a bullet list) of objects with keys:\n"
             "  - \"action\": \"ADD\" | \"SUPERSEDE\" | \"SKIP\"\n"
             "  - \"text\": \"<new or updated fact sentence>\"\n"
             "  - \"old\": \"<exact text of old fact being replaced>\" (ONLY required if action is \"SUPERSEDE\")\n"
@@ -123,37 +223,11 @@ def compact_memory(conversation_history, max_active_messages, keep_recent, model
             compacted_summary, extracted_facts = _parse_compaction_response(raw_content)
 
             if extracted_facts:
-                saved = 0
-                superseded = 0
-                skipped = 0
-                pinned_cnt = 0
-                for item in extracted_facts:
-                    action = item.get("action", "ADD").upper()
-                    text = item.get("text", "").strip()
-                    old_text = item.get("old", "").strip()
-                    is_pinned = bool(item.get("is_pinned", False))
-
-                    if is_pinned:
-                        pinned_cnt += 1
-
-                    if action == "SUPERSEDE" and old_text:
-                        db.delete_fact_by_text(old_text, replaced_by_text=text)
-                        if text:
-                            db.save_memory_fact(text, session_id, is_pinned=is_pinned)
-                            superseded += 1
-                    elif action == "ADD" and text:
-                        if not db.fact_exists(text):
-                            db.save_memory_fact(text, session_id, is_pinned=is_pinned)
-                            saved += 1
-                        else:
-                            skipped += 1
-                    elif action == "SKIP":
-                        skipped += 1
-
+                saved, superseded, skipped, pinned_cnt = _apply_extracted_facts(extracted_facts, session_id)
                 print(f"  [Memory]: LLM Actions -> Saved: {saved}, Superseded: {superseded}, Skipped: {skipped} (Auto-Pinned: {pinned_cnt})")
 
-            # Trigger background consolidation if threshold crossed
-            consolidate_memory(model_name, session_id=session_id)
+            # Consolidation can take several seconds (LLM call), so it runs off the user's turn.
+            start_consolidation(model_name, session_id=session_id)
 
             prev_archived_count, _ = db.get_compaction_state(session_id)
             db.update_compaction_state(session_id, prev_archived_count + newly_archived_count, compacted_summary)
@@ -208,8 +282,19 @@ Example output: ["User's name is Nell", "User works as a DevOps engineer"]
 """
 
 
-def consolidate_memory(model_name, session_id=None):
-    """Merge and deduplicate long-term facts when unpinned facts exceed the threshold."""
+def consolidate_memory(model_name, session_id=None, quiet=False):
+    """
+    Merge and deduplicate long-term facts when unpinned facts exceed the threshold.
+
+    quiet=True logs instead of printing; required when running in a background thread,
+    because stdout belongs to the interactive prompt.
+    """
+    def say(msg):
+        if quiet:
+            logger.info("Memory consolidation: %s", msg.replace("  [Memory]: ", "", 1))
+        else:
+            print(msg)
+
     try:
         total = int(db.count_memory(include_pinned=False, session_id=session_id))
     except Exception:
@@ -233,7 +318,7 @@ def consolidate_memory(model_name, session_id=None):
     )
 
     try:
-        print(f"  [Memory]: {total} unpinned facts exceed threshold ({CONSOLIDATION_THRESHOLD}). Consolidating...")
+        say(f"  [Memory]: {total} unpinned facts exceed threshold ({CONSOLIDATION_THRESHOLD}). Consolidating...")
         consolidation_start = time.time()
 
         from . import config
@@ -247,14 +332,46 @@ def consolidate_memory(model_name, session_id=None):
         json_str = _extract_json_array(raw)
         consolidated = json.loads(json_str)
         if not isinstance(consolidated, list) or len(consolidated) == 0:
-            print("  [Memory]: Consolidation returned invalid data. Skipping.")
+            say("  [Memory]: Consolidation returned invalid data. Skipping.")
             return
 
         consolidated = [str(f).strip() for f in consolidated if str(f).strip()][:CONSOLIDATION_TARGET]
 
         db.replace_all_memory(consolidated, target_ids=target_ids, source_session_id=session_id)
         duration = time.time() - consolidation_start
-        print(f"  [Memory]: Consolidated {total} → {len(consolidated)} unpinned facts in {duration:.2f}s.")
+        say(f"  [Memory]: Consolidated {total} → {len(consolidated)} unpinned facts in {duration:.2f}s.")
 
     except Exception as e:
-        print(f"  [Memory]: Consolidation failed ({e}). Will retry next cycle.")
+        say(f"  [Memory]: Consolidation failed ({e}). Will retry next cycle.")
+
+
+# Tests set this to False so consolidation runs inline and deterministically.
+BACKGROUND_CONSOLIDATION = True
+_consolidation_lock = threading.Lock()
+
+
+def start_consolidation(model_name, session_id=None):
+    """
+    Runs consolidate_memory off the caller's thread so the user's turn is not blocked.
+
+    A second request while one is still running is skipped (non-blocking lock), so threads
+    never stack up. The thread is a daemon, logs instead of printing, and swallows all errors.
+    """
+    if not BACKGROUND_CONSOLIDATION:
+        consolidate_memory(model_name, session_id=session_id)
+        return None
+
+    def _worker():
+        try:
+            consolidate_memory(model_name, session_id=session_id, quiet=True)
+        except Exception:
+            logger.exception("Background memory consolidation crashed")
+        finally:
+            _consolidation_lock.release()
+
+    if not _consolidation_lock.acquire(blocking=False):
+        logger.info("Memory consolidation already running; skipping this cycle")
+        return None
+    thread = threading.Thread(target=_worker, name="memory-consolidation", daemon=True)
+    thread.start()
+    return thread

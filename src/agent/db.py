@@ -16,6 +16,10 @@ from .embedding_utils import (
     cosine_similarity,
     vector_to_json,
     vector_from_json,
+    vector_to_blob,
+    decode_unit_vector,
+    normalize_vector,
+    dot_product,
 )
 
 # Legacy location: agent_data.db used to live at the project root.
@@ -158,12 +162,37 @@ def init_db():
         cur.execute("CREATE INDEX IF NOT EXISTS idx_memory_history_action ON memory_history(action)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_memory_pinned ON memory(is_pinned)")
 
+        _migrate_legacy_embeddings(cur)
+
         conn.commit()
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
+
+
+def _migrate_legacy_embeddings(cur):
+    """
+    One-time conversion of legacy JSON-text embeddings in `memory` to compact float32 BLOBs.
+    Guarded by typeof() so it is a no-op once done. Malformed rows are skipped, never fatal.
+    Note: older Losna versions only read the JSON format and see no vector for converted rows.
+    """
+    try:
+        cur.execute("SELECT id, embedding FROM memory WHERE typeof(embedding) = 'text'")
+        rows = cur.fetchall()
+    except Exception:
+        return
+    converted = []
+    for row in rows:
+        try:
+            blob = vector_to_blob(vector_from_json(row["embedding"]))
+        except Exception:
+            blob = None
+        if blob is not None:
+            converted.append((blob, row["id"]))
+    if converted:
+        cur.executemany("UPDATE memory SET embedding = ? WHERE id = ?", converted)
 
 
 # --- Session management ---
@@ -525,48 +554,97 @@ def delete_fact_by_text(fact_text, replaced_by_text=None):
         conn.close()
 
 
-def fact_exists(fact_text, similarity_threshold=0.88):
+class MemoryIndex:
     """
-    Semantic duplicate check using vector embedding similarity.
-    Falls back to exact string matching if embedding calculation is unavailable.
+    In-memory snapshot of stored facts (lower-cased text + unit vector), loaded once and reused
+    for many duplicate checks instead of re-reading and re-parsing the table per fact.
     """
+
+    def __init__(self, rows=()):
+        self._entries = []  # list of (lower-cased text, unit vector or None)
+        for row in rows:
+            self._entries.append((row["fact_text"].strip().lower(), decode_unit_vector(row["embedding"])))
+
+    def is_duplicate(self, text, vector=None, threshold=0.88):
+        """True if text exactly matches a known fact, or vector is >= threshold similar to one."""
+        key = text.strip().lower()
+        unit = normalize_vector(vector) if vector else None
+        for known_text, known_vec in self._entries:
+            if known_text == key:
+                return True
+            if unit and known_vec and dot_product(unit, known_vec) >= threshold:
+                return True
+        return False
+
+    def add(self, text, vector=None):
+        """Records a newly saved fact so later facts in the same batch are checked against it."""
+        self._entries.append((text.strip().lower(), normalize_vector(vector) if vector else None))
+
+    def remove_text(self, text):
+        """Forgets a superseded fact entirely (text and vector), as if it had been deleted."""
+        key = text.strip().lower()
+        self._entries = [e for e in self._entries if e[0] != key]
+
+
+def load_memory_index():
+    """Loads every stored fact into a MemoryIndex with one query."""
     conn = get_connection()
     try:
         cur = conn.cursor()
         cur.execute("SELECT fact_text, embedding FROM memory")
-        rows = cur.fetchall()
-        if not rows:
-            return False
-
-        # Try semantic embedding check first
-        try:
-            query_vec = embed_passage(fact_text)
-            for row in rows:
-                if row["embedding"]:
-                    vec = vector_from_json(row["embedding"])
-                    if cosine_similarity(query_vec, vec) >= similarity_threshold:
-                        return True
-        except Exception:
-            # Fallback to exact or case-insensitive string matching
-            pass
-
-        fact_lower = fact_text.strip().lower()
-        for row in rows:
-            if row["fact_text"].strip().lower() == fact_lower:
-                return True
-        return False
+        return MemoryIndex(cur.fetchall())
     finally:
         conn.close()
 
 
-def save_memory_fact(fact_text, source_session_id=None, is_pinned=False):
-    """Store one long-term fact, generating embeddings under a BEGIN IMMEDIATE transaction."""
-    now = datetime.now().isoformat()
+def embed_facts(texts):
+    """
+    Embeds many fact texts in ONE API call. Returns a list aligned with texts, with None
+    for every entry if the embedding service is unavailable (callers fall back to exact matching).
+    """
+    texts = list(texts)
+    if not texts:
+        return []
     try:
-        vec = embed_passage(fact_text)
-        vec_json = vector_to_json(vec)
+        vectors = embed_passages_batch(texts)
+        if len(vectors) == len(texts):
+            return list(vectors)
     except Exception:
-        vec_json = None
+        pass
+    return [None] * len(texts)
+
+
+_COMPUTE = object()  # sentinel: "no vector supplied, compute it"; None means "known to have no vector"
+
+
+def fact_exists(fact_text, similarity_threshold=0.88, vector=_COMPUTE):
+    """
+    Semantic duplicate check using vector embedding similarity.
+    Embeds fact_text unless a precomputed vector is given; falls back to exact
+    string matching if embedding calculation is unavailable.
+    """
+    index = load_memory_index()
+    if vector is _COMPUTE:
+        try:
+            vector = embed_passage(fact_text)
+        except Exception:
+            vector = None
+    return index.is_duplicate(fact_text, vector, similarity_threshold)
+
+
+def save_memory_fact(fact_text, source_session_id=None, is_pinned=False, vector=_COMPUTE):
+    """
+    Store one long-term fact. The embedding is computed before the write transaction opens
+    (never hold the SQLite write lock during a network call). Pass vector to skip the API call;
+    pass vector=None to store the fact without an embedding.
+    """
+    now = datetime.now().isoformat()
+    if vector is _COMPUTE:
+        try:
+            vector = embed_passage(fact_text)
+        except Exception:
+            vector = None
+    vec_blob = vector_to_blob(vector) if vector else None
 
     conn = get_connection()
     try:
@@ -581,7 +659,7 @@ def save_memory_fact(fact_text, source_session_id=None, is_pinned=False):
         cur.execute(
             "INSERT INTO memory (fact_text, embedding, source_session_id, extracted_at, last_used_at, is_pinned) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            (fact_text, vec_json, source_session_id, now, now, 1 if is_pinned else 0),
+            (fact_text, vec_blob, source_session_id, now, now, 1 if is_pinned else 0),
         )
         conn.commit()
     except Exception:
@@ -636,12 +714,11 @@ def load_relevant_memory(current_message, limit=MEMORY_FACT_LIMIT,
         scored = []
 
         try:
-            query_vec = embed_query(current_message)
+            query_vec = normalize_vector(embed_query(current_message))
             for row in rows:
                 sim = 0.0
                 if row["embedding"]:
-                    fact_vec = vector_from_json(row["embedding"])
-                    sim = cosine_similarity(query_vec, fact_vec)
+                    sim = dot_product(query_vec, decode_unit_vector(row["embedding"]))
                 rec = _recency_score(row["last_used_at"], now)
                 scored.append((alpha * rec + beta * sim, row))
         except Exception:
@@ -766,6 +843,14 @@ def replace_all_memory(new_facts, target_ids=None, min_retention_ratio=0.5, sour
         print("  [Safety Alert]: Consolidation proposed empty facts list. Aborting replace_all_memory.")
         return False
 
+    # Embed before taking the write lock: a network call must never run inside BEGIN IMMEDIATE.
+    try:
+        new_vectors = embed_passages_batch(new_facts)
+        if len(new_vectors) != len(new_facts):
+            new_vectors = [None] * len(new_facts)
+    except Exception:
+        new_vectors = [None] * len(new_facts)
+
     conn = get_connection()
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -804,20 +889,12 @@ def replace_all_memory(new_facts, target_ids=None, min_retention_ratio=0.5, sour
         else:
             cur.execute("DELETE FROM memory WHERE (is_pinned = 0 OR is_pinned IS NULL)")
 
-        # 3. Re-embed and insert new consolidated facts (as unpinned, tied to source_session_id if provided)
-        try:
-            vectors = embed_passages_batch(new_facts)
-            cur.executemany(
-                "INSERT INTO memory (fact_text, embedding, source_session_id, extracted_at, last_used_at, is_pinned) "
-                "VALUES (?, ?, ?, ?, ?, 0)",
-                [(f, vector_to_json(v), source_session_id, now, now) for f, v in zip(new_facts, vectors)],
-            )
-        except Exception:
-            cur.executemany(
-                "INSERT INTO memory (fact_text, embedding, source_session_id, extracted_at, last_used_at, is_pinned) "
-                "VALUES (?, NULL, ?, ?, ?, 0)",
-                [(f, source_session_id, now, now) for f in new_facts],
-            )
+        # 3. Insert new consolidated facts (as unpinned, tied to source_session_id if provided)
+        cur.executemany(
+            "INSERT INTO memory (fact_text, embedding, source_session_id, extracted_at, last_used_at, is_pinned) "
+            "VALUES (?, ?, ?, ?, ?, 0)",
+            [(f, vector_to_blob(v) if v else None, source_session_id, now, now) for f, v in zip(new_facts, new_vectors)],
+        )
 
         conn.commit()
         return True

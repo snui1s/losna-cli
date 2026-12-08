@@ -6,6 +6,10 @@ Uses requests.post to send texts to OpenRouter google/gemini-embedding-2.
 
 import json
 import math
+import operator
+import sys
+from array import array
+
 import requests
 
 from . import config
@@ -141,3 +145,66 @@ def vector_from_json(json_str):
         return json.loads(json_str)
     except Exception:
         return []
+
+
+# --- Compact binary storage (float32 BLOB, unit length) ---------------------
+
+def normalize_vector(vec):
+    """Returns vec scaled to unit length as a list of floats ([] for empty or zero vectors)."""
+    if not vec:
+        return []
+    norm = math.sqrt(sum(x * x for x in vec))
+    if norm == 0.0:
+        return []
+    return [x / norm for x in vec]
+
+
+def vector_to_blob(vec):
+    """
+    Serializes a vector to little-endian float32 bytes, normalized to unit length so that
+    cosine similarity of two stored vectors is a plain dot product. Returns None for empty input.
+    """
+    unit = normalize_vector(vec)
+    if not unit:
+        return None
+    arr = array("f", unit)
+    if sys.byteorder == "big":
+        arr.byteswap()
+    return arr.tobytes()
+
+
+def decode_unit_vector(value):
+    """
+    Decodes a stored embedding into a unit-length vector (array('f') or list), or None.
+
+    Accepts the new float32 BLOB (bytes, already unit length) and the legacy JSON string
+    (parsed, then normalized because legacy vectors were stored raw). Malformed data gives None.
+    """
+    if not value:
+        return None
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        raw = bytes(value)
+        if len(raw) % 4:
+            return None
+        arr = array("f")
+        arr.frombytes(raw)
+        if sys.byteorder == "big":
+            arr.byteswap()
+        return arr
+    vec = vector_from_json(value)
+    return normalize_vector(vec) or None
+
+
+def dot_product(vec_a, vec_b):
+    """Dot product of two equal-length vectors; 0.0 if either is missing or lengths differ."""
+    if not vec_a or not vec_b or len(vec_a) != len(vec_b):
+        return 0.0
+    return _dot(vec_a, vec_b)
+
+
+def _dot_fallback(vec_a, vec_b):
+    return sum(map(operator.mul, vec_a, vec_b))
+
+
+# math.sumprod exists on Python 3.12+; older versions use a map-based sum.
+_dot = getattr(math, "sumprod", _dot_fallback)
