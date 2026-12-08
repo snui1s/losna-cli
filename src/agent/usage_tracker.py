@@ -77,7 +77,7 @@ class UsageTracker:
 
         cost_str = f"${self.total_cost:.4f}" if self.total_cost > 0 else "free"
         return (
-            f"\n{GOLD}📊 Session Summary:{RESET} "
+            f"\n{GOLD}Session Summary:{RESET} "
             f"{CYAN}{self.call_count}{RESET} API calls · "
             f"{GREEN}{self.total_tokens:,}{RESET} tokens "
             f"{GRAY}({self.total_prompt_tokens:,} in / {self.total_completion_tokens:,} out){RESET} · "

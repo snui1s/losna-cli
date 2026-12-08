@@ -87,7 +87,7 @@ def render_git_diff(diff_text, title="Git Diff"):
     syntax = Syntax(diff_text, "diff", theme="ansi_dark", line_numbers=False)
     panel = Panel(
         syntax,
-        title=f"[bold gold1]🔍 {title}[/bold gold1]",
+        title=f"[bold gold1]{title}[/bold gold1]",
         border_style="cyan",
         expand=False
     )

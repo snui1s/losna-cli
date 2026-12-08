@@ -45,9 +45,9 @@ def select_session():
                     if len(content) > 75:
                         content = content[:72] + "..."
                     if role == "user":
-                        badge = f"{GREEN}🧑 You:{RESET}"
+                        badge = f"{GREEN}You:{RESET}"
                     elif role == "assistant":
-                        badge = f"{GOLD}🌒 Losna:{RESET}"
+                        badge = f"{GOLD}Losna:{RESET}"
                     else:
                         badge = f"{GRAY}[{role}]:{RESET}"
                     print(f"      {DARK_GRAY}└─{RESET} {badge} {GRAY}\"{content}\"{RESET}")
