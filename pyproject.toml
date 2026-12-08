@@ -13,11 +13,13 @@ dependencies = [
     "yfinance>=1.5.0",
     "requests",
     "trafilatura>=1.6.0",
-    "bump-my-version>=0.28.0",
-    "pytest>=9.1.1",
 ]
 
 [project.optional-dependencies]
+dev = [
+    "pytest>=9.1.1",
+    "bump-my-version>=0.28.0",
+]
 evals = [
     "deepeval>=1.0.0",
 ]

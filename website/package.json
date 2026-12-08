@@ -4,8 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build && bun scripts/copy-to-docs.mjs",
-    "export-docs": "bun scripts/copy-to-docs.mjs",
+    "build": "next build",
     "preview": "bun scripts/preview.mjs",
     "start": "next start"
   },

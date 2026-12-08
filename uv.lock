@@ -1079,10 +1079,8 @@ name = "losna-cli"
 version = "0.9.0"
 source = { editable = "." }
 dependencies = [
-    { name = "bump-my-version" },
     { name = "openrouter" },
     { name = "prompt-toolkit" },
-    { name = "pytest" },
     { name = "requests" },
     { name = "rich" },
     { name = "trafilatura" },
@@ -1090,23 +1088,27 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+dev = [
+    { name = "bump-my-version" },
+    { name = "pytest" },
+]
 evals = [
     { name = "deepeval" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "bump-my-version", specifier = ">=0.28.0" },
+    { name = "bump-my-version", marker = "extra == 'dev'", specifier = ">=0.28.0" },
     { name = "deepeval", marker = "extra == 'evals'", specifier = ">=1.0.0" },
     { name = "openrouter", specifier = ">=0.11.0" },
     { name = "prompt-toolkit", specifier = ">=3.0.0" },
-    { name = "pytest", specifier = ">=9.1.1" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.1.1" },
     { name = "requests" },
     { name = "rich", specifier = ">=10.0.0" },
     { name = "trafilatura", specifier = ">=1.6.0" },
     { name = "yfinance", specifier = ">=1.5.0" },
 ]
-provides-extras = ["evals"]
+provides-extras = ["dev", "evals"]
 
 [[package]]
 name = "lxml"
