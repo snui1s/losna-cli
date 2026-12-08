@@ -23,7 +23,6 @@ if sys.platform == "win32":
 from prompt_toolkit import PromptSession, HTML
 from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.styles import Style
-from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.key_binding import KeyBindings
 from . import config
 
@@ -300,7 +299,7 @@ class PromptCompleter(Completer):
                                 candidates.append(item)
 
                     for cand in candidates:
-                        display_str = f"📁 {cand}/" if cand != ".." else "📁 ../"
+                        display_str = f"{cand}/" if cand != ".." else "../"
                         completion_val = f"{cand}/" if cand != ".." else "../"
                         yield Completion(
                             completion_val,
@@ -337,7 +336,7 @@ class Spinner:
         self.diagnostic_tag = ""
         self.lock = threading.Lock()
         # Moon phases sequence rotating clockwise
-        self.spinner_chars = ["🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘"]
+        self.spinner_chars = ["\u280b", "\u2819", "\u2839", "\u2838", "\u283c", "\u2834", "\u2826", "\u2827", "\u2807", "\u280f"]
         self.stop_event = threading.Event()
         self.thread = None
 
@@ -743,7 +742,7 @@ class StreamBorderRenderer:
 
         if not self.started:
             self.started = True
-            header = " 🤖 Losna "
+            header = " Losna "
             bar_len = max(self.cols - len(header) - 3, 10)
             sys.stdout.write(f"\n{self.P4}╭─{self.RESET}{self.P3}{header}{self.RESET}{self.P1}{'─' * bar_len}{self.RESET}\n")
             sys.stdout.write(f"{self.P1}│{self.RESET} ")
@@ -875,7 +874,6 @@ def get_prompt_session():
         try:
             _prompt_session = PromptSession(
                 style=custom_style,
-                auto_suggest=AutoSuggestFromHistory(),
                 key_bindings=_prompt_keybindings,
                 complete_while_typing=True
             )
@@ -883,7 +881,6 @@ def get_prompt_session():
             from prompt_toolkit.output import DummyOutput
             _prompt_session = PromptSession(
                 style=custom_style,
-                auto_suggest=AutoSuggestFromHistory(),
                 key_bindings=_prompt_keybindings,
                 complete_while_typing=True,
                 output=DummyOutput()
@@ -948,30 +945,96 @@ def get_user_input(skills):
         return "/exit"  # Return exit command to shut down the session
 
 
+# Purple-to-lilac gradient (xterm-256 indices), dark to light.
+_MOON_GRADIENT = [54, 55, 91, 97, 98, 134, 140, 141, 147, 183]
+
+def _moon_rows(radius: int = 8) -> list[str]:
+    """
+    Draws a crescent moon with half-block characters (two pixel rows per text row) and a
+    left-to-right purple gradient. Pixels inside the big disc but outside the shifted
+    'bite' disc form the crescent.
+    """
+    R = Theme.RESET
+    bite_dx, bite_dy, bite_r = radius * 0.42, 0.0, radius * 0.85
+
+    def lit(x, y):
+        in_disc = x * x + y * y <= radius * radius
+        in_bite = (x - bite_dx) ** 2 + (y - bite_dy) ** 2 <= bite_r * bite_r
+        return in_disc and not in_bite
+
+    def color(x):
+        t = (x + radius) / (2 * radius)
+        return _MOON_GRADIENT[min(int(t * len(_MOON_GRADIENT)), len(_MOON_GRADIENT) - 1)]
+
+    rows = []
+    for ty in range(-radius, radius, 2):
+        line = ""
+        for x in range(-radius, radius + 1):
+            top, bottom = lit(x, ty + 0.5), lit(x, ty + 1.5)
+            c = color(x)
+            if top and bottom:
+                line += f"[38;5;{c}m█{R}"
+            elif top:
+                line += f"[38;5;{c}m▀{R}"
+            elif bottom:
+                line += f"[38;5;{c}m▄{R}"
+            else:
+                line += " "
+        rows.append(line)
+    return rows
+
+
 def print_banner(model_name, project_path, detail=""):
     """
-    Renders the boxed header: product + version + model, then project path and session detail.
+    Renders the startup banner: a gradient crescent moon beside the LOSNA wordmark and
+    model / path / session lines. Falls back to a compact box on narrow terminals.
 
     Args:
         model_name (str): Active OpenRouter model name.
         project_path (str): Current workspace directory path.
-        detail (str, optional): Extra info appended to the second line (e.g. 'session #2').
+        detail (str, optional): Extra info appended to the path line (e.g. 'session #2').
     """
     T = Theme
-    width = min(term_width(), 64)
-    inner = width - 4
+    width = term_width(minimum=40, maximum=100)
 
-    left = f"{T.BOLD}🌒 Losna CLI{T.RESET} {T.GRAY}v{config.VERSION}{T.RESET}"
-    model = _shorten(model_name, max(10, inner - display_width(left) - 2))
-    gap = " " * max(2, inner - display_width(left) - display_width(model))
-    line1 = f"{left}{gap}{T.CYAN}{model}{T.RESET}"
+    if width < 62:
+        inner = width - 4
+        left = f"{T.BOLD}Losna CLI{T.RESET} {T.GRAY}v{config.VERSION}{T.RESET}"
+        model = _shorten(model_name, max(10, inner - display_width(left) - 2))
+        gap = " " * max(2, inner - display_width(left) - display_width(model))
+        tail = f" · {detail}" if detail else ""
+        path_room = max(10, inner - display_width(tail))
+        line2 = f"{T.GRAY}{_shorten(project_path, path_room, from_left=True)}{tail}{T.RESET}"
+        for row in render_box([f"{left}{gap}{T.CYAN}{model}{T.RESET}", line2], width):
+            print(row)
+        return
 
-    tail = f" · {detail}" if detail else ""
-    path_room = max(10, inner - display_width(tail))
-    line2 = f"{T.GRAY}{_shorten(project_path, path_room, from_left=True)}{tail}{T.RESET}"
+    radius = 8
+    moon = _moon_rows(radius)
+    moon_w = 2 * radius + 1
+    text_room = max(20, width - moon_w - 7)
 
-    for row in render_box([line1, line2], width):
-        print(row)
+    # Right-hand text, vertically centered next to the moon.
+    path = _shorten(project_path, text_room, from_left=True)
+    lines = [
+        f"{T.BOLD}Losna CLI{T.RESET}  {T.GRAY}v{config.VERSION}{T.RESET}",
+        f"{T.CYAN}{_shorten(model_name, text_room)}{T.RESET}",
+        f"{T.GRAY}{path}{T.RESET}",
+    ]
+    if detail:
+        lines.append(f"{T.GRAY}{_shorten(detail, text_room)}{T.RESET}")
+    lines += [
+        "",
+        f"{T.ACCENT}/help{T.RESET} {T.GRAY}commands{T.RESET}   {T.ACCENT}@file{T.RESET} {T.GRAY}attach{T.RESET}",
+        f"{T.ACCENT}/new{T.RESET} {T.GRAY}chat{T.RESET}        {T.ACCENT}/exit{T.RESET} {T.GRAY}quit{T.RESET}",
+    ]
+    top = max(0, (len(moon) - len(lines)) // 2)
+    right = [""] * top + lines
+
+    print()
+    for i, m_row in enumerate(moon):
+        print(f"  {m_row}   {right[i] if i < len(right) else ''}")
+    print()
 
 
 def print_session_header(session_id: int):
@@ -993,7 +1056,9 @@ def print_session_header(session_id: int):
     if update_notice:
         print(update_notice)
 
-    print(f"{T.GRAY}/help commands · @file attach · /new chat · /exit quit{T.RESET}\n")
+    if term_width(minimum=40, maximum=100) < 62:
+        print(f"{T.GRAY}/help commands · @file attach · /new chat · /exit quit{T.RESET}")
+        print()
 
     # Trigger update checker in a non-blocking background thread (refreshes cache silently)
     _trigger_async_update_check()
@@ -1022,13 +1087,13 @@ def _get_cached_update_notice() -> str:
             if os.name == 'nt':
                 cmd_hint = "irm https://raw.githubusercontent.com/snui1s/losna-cli/main/install.ps1 | iex"
                 return (
-                    f"  {GREEN}✨ A new version of Losna CLI is available!{RESET}\n"
+                    f"  {GREEN}A new version of Losna CLI is available!{RESET}\n"
                     f"  {GRAY}Run in PowerShell to update:{RESET} {LIGHT_BLUE}{cmd_hint}{RESET}\n"
                 )
             else:
                 cmd_hint = "curl -sSL https://raw.githubusercontent.com/snui1s/losna-cli/main/install.sh | bash"
                 return (
-                    f"  {GREEN}✨ A new version of Losna CLI is available!{RESET}\n"
+                    f"  {GREEN}A new version of Losna CLI is available!{RESET}\n"
                     f"  {GRAY}Run in Terminal to update:{RESET} {LIGHT_BLUE}{cmd_hint}{RESET}\n"
                 )
     except Exception:
@@ -1132,7 +1197,7 @@ def _trigger_async_update_check(print_notification: bool = False):
                 remote_sha = cached_sha
 
         if print_notification and remote_sha and local_sha != remote_sha:
-            print(f"\n  {GREEN}✨ A new version of Losna CLI is available!{RESET}")
+            print(f"\n  {GREEN}A new version of Losna CLI is available!{RESET}")
             if os.name == 'nt':
                 print(f"  {GRAY}Run this in PowerShell to update:{RESET}")
                 print(f"  {LIGHT_BLUE}irm https://raw.githubusercontent.com/snui1s/losna-cli/main/install.ps1 | iex{RESET}\n")
@@ -1218,7 +1283,7 @@ def print_recent_messages_preview(messages: list[dict], session_id=None, session
         term_width = 80
     term_width = min(max(term_width, 60), 100)
 
-    header_text = f" 💬 Recent Messages in {title_part} "
+    header_text = f" Recent Messages in {title_part} "
     dash_count = max(4, term_width - len(header_text) - 4)
     top_border = f"{DARK_GRAY}┌─{GOLD}{header_text}{DARK_GRAY}{'─' * dash_count}┐{RESET}"
     bottom_border = f"{DARK_GRAY}└{'─' * (term_width - 2)}┘{RESET}"
@@ -1238,9 +1303,9 @@ def print_recent_messages_preview(messages: list[dict], session_id=None, session
             first_line += " ..."
 
         if role == "user":
-            role_badge = f"{GREEN}🧑 You:{RESET}"
+            role_badge = f"{GREEN}You:{RESET}"
         elif role == "assistant":
-            role_badge = f"{GOLD}🌒 Losna:{RESET}"
+            role_badge = f"{GOLD}Losna:{RESET}"
         else:
             role_badge = f"{GRAY}[{role.title()}]:{RESET}"
 

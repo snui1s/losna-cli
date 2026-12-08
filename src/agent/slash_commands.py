@@ -173,9 +173,9 @@ def _cmd_sessions(ctx):
                 if len(content) > 75:
                     content = content[:72] + "..."
                 if role == "user":
-                    badge = f"{GREEN}🧑 You:{RESET}"
+                    badge = f"{GREEN}You:{RESET}"
                 elif role == "assistant":
-                    badge = f"{GOLD}🌒 Losna:{RESET}"
+                    badge = f"{GOLD}Losna:{RESET}"
                 else:
                     badge = f"{GRAY}[{role}]:{RESET}"
                 print(f"      {DARK_GRAY}└─{RESET} {badge} {GRAY}\"{content}\"{RESET}")
@@ -694,7 +694,7 @@ def _cmd_ls(user_input):
 
     if os.path.isfile(abs_target):
         size = os.path.getsize(abs_target)
-        print(f"  📄 {os.path.basename(abs_target)} ({size:,} bytes)\n")
+        print(f"  {os.path.basename(abs_target)} ({size:,} bytes)\n")
         return True
 
     try:
@@ -710,10 +710,10 @@ def _cmd_ls(user_input):
                 continue
             full_item = os.path.join(abs_target, item)
             if os.path.isdir(full_item):
-                dirs.append(f"  \033[1;36m📁 {item}/\033[0m")
+                dirs.append(f"  \033[1;36m{item}/\033[0m")
             else:
                 size = os.path.getsize(full_item)
-                files.append(f"  \033[38;5;253m📄 {item}\033[0m \033[38;5;244m({size:,} bytes)\033[0m")
+                files.append(f"  \033[38;5;253m{item}\033[0m \033[38;5;244m({size:,} bytes)\033[0m")
 
         for d in dirs:
             print(d)
