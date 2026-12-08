@@ -823,7 +823,7 @@ def replace_all_memory(new_facts, target_ids=None, min_retention_ratio=0.5, sour
         return True
     except Exception as e:
         conn.rollback()
-        print(f"  [Error]: replace_all_memory failed ({e})")
+        print(f"  ✖ replace_all_memory failed ({e})")
         return False
     finally:
         conn.close()

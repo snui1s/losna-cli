@@ -28,19 +28,195 @@ from prompt_toolkit.key_binding import KeyBindings
 from . import config
 
 
+class Theme:
+    """Shared ANSI palette so every UI piece uses the same colors."""
+    BORDER = "\033[38;5;97m"
+    ACCENT = "\033[38;5;141m"
+    GOLD = "\033[38;5;220m"
+    CYAN = "\033[1;36m"
+    GREEN = "\033[38;5;120m"
+    RED = "\033[1;31m"
+    YELLOW = "\033[1;33m"
+    GRAY = "\033[38;5;244m"
+    WHITE = "\033[38;5;253m"
+    BOLD = "\033[1;38;5;255m"
+    RESET = "\033[0m"
+
+
+_ANSI_RE = re.compile(r'\033\[[0-9;]*m')
+
+
+def display_width(text: str) -> int:
+    """Visual terminal width of text: ignores ANSI codes, counts wide chars/emoji as 2, combining marks as 0."""
+    w = 0
+    for ch in _ANSI_RE.sub('', text):
+        if unicodedata.category(ch) in ('Mn', 'Me', 'Cf'):
+            continue
+        w += 2 if unicodedata.east_asian_width(ch) in ('W', 'F') else 1
+    return w
+
+
+def term_width(minimum: int = 50, maximum: int = 100) -> int:
+    """Current terminal width clamped to [minimum, maximum]."""
+    try:
+        cols = os.get_terminal_size().columns
+    except (ValueError, OSError):
+        cols = 80
+    return min(max(cols, minimum), maximum)
+
+
+def _shorten(text: str, max_w: int, from_left: bool = False) -> str:
+    """Truncates text with an ellipsis so its display width fits max_w."""
+    if display_width(text) <= max_w:
+        return text
+    out = ""
+    chars = reversed(text) if from_left else text
+    for ch in chars:
+        if display_width(out + ch) > max_w - 1:
+            break
+        out = ch + out if from_left else out + ch
+    return "\u2026" + out if from_left else out + "\u2026"
+
+
+def render_box(lines, width: int) -> list[str]:
+    """Wraps lines (may contain ANSI) in a rounded box of exactly `width` columns."""
+    T = Theme
+    inner = width - 4
+    bar = "─" * (width - 2)
+    out = [f"{T.BORDER}╭{bar}╮{T.RESET}"]
+    for line in lines:
+        pad = " " * max(0, inner - display_width(line))
+        out.append(f"{T.BORDER}│{T.RESET} {line}{pad} {T.BORDER}│{T.RESET}")
+    out.append(f"{T.BORDER}╰{bar}╯{T.RESET}")
+    return out
+
+
+def info(msg: str):
+    print(f"  {Theme.CYAN}\u2139{Theme.RESET} {msg}")
+
+
+def success(msg: str):
+    print(f"  {Theme.GREEN}\u2714{Theme.RESET} {msg}")
+
+
+def warn(msg: str):
+    print(f"  {Theme.YELLOW}\u26a0{Theme.RESET} {msg}")
+
+
+def error(msg: str):
+    print(f"  {Theme.RED}\u2716{Theme.RESET} {msg}")
+
+
+def summarize_args(args, max_len: int = 40) -> str:
+    """Short human-readable summary of tool-call arguments (values only)."""
+    if not isinstance(args, dict) or not args:
+        return ""
+    text = " ".join(str(v).replace("\n", " ") for v in args.values())
+    return _shorten(text, max_len)
+
+
+def print_tool_result(name: str, args, duration: float, ok: bool = True):
+    """One-line tool call receipt: '╭─ tool ─ name args ✔ 0.2s'."""
+    T = Theme
+    mark = f"{T.GREEN}\u2714{T.RESET}" if ok else f"{T.RED}\u2716{T.RESET}"
+    summary = summarize_args(args)
+    summary = f" {T.GRAY}{summary}{T.RESET}" if summary else ""
+    print(f"{T.GRAY}\u256d\u2500 tool \u2500{T.RESET} {T.CYAN}{name}{T.RESET}{summary} {mark} {T.GRAY}{duration:.1f}s{T.RESET}")
+
+
+# (group title, [(usage, description), ...]); the first word of usage is the command name.
+COMMAND_GROUPS = [
+    ("Chat", [
+        ("/new <title>", "Start a new chat session"),
+        ("/sessions", "List all chat sessions"),
+        ("/switch <id>", "Switch to a session by ID"),
+        ("/rename [id] <title>", "Rename current or given session"),
+        ("/delete_session <id>", "Delete a session"),
+        ("/history [id]", "View chat and tool-call history"),
+        ("/export [path]", "Export session to Markdown"),
+        ("/clear", "Clear screen and redraw header"),
+        ("/usage", "Token usage and estimated cost"),
+    ]),
+    ("Files", [
+        ("@<file>", "Attach a file to the AI context"),
+        ("/ls [path]", "List a directory"),
+        ("/cd <path>", "Change working directory"),
+        ("/diff [file|session]", "Show colored git diff"),
+        ("/init-ai", "Create a starter ai.txt for the project"),
+    ]),
+    ("Memory", [
+        ("/pin <text>", "Pin a rule to Core Memory"),
+        ("/pins", "List pinned rules"),
+        ("/unpin <id>", "Remove a pinned rule"),
+    ]),
+    ("Settings", [
+        ("/model", "View or switch the OpenRouter model"),
+        ("/key [openrouter|tavily]", "View (masked) or change an API key"),
+        ("/readonly", "Toggle Read-Only Mode"),
+        ("/enter2confirm", "Toggle double-Enter before sending"),
+        ("/max_tool_calls [n]", "Max tool calls per turn"),
+        ("/timeout [n]", "API timeout in seconds"),
+    ]),
+    ("Tools", [
+        ("/search <q>", "Search the web with Tavily"),
+        ("/plugin add <url>", "Install a skill plugin from GitHub"),
+        ("/plugin remove <name>", "Uninstall a skill plugin"),
+    ]),
+    ("Debug", [
+        ("/logs [errors|tail|path|clear]", "View or manage logs"),
+        ("/help", "Show this menu"),
+        ("/exit, /quit", "Leave Losna"),
+    ]),
+]
+
+
+def command_descriptions() -> dict:
+    """Maps each command name (e.g. '/new') to its short description, for autocomplete."""
+    meta = {}
+    for _title, rows in COMMAND_GROUPS:
+        for usage, desc in rows:
+            for token in usage.split(","):
+                name = token.strip().split()[0]
+                if name.startswith("/"):
+                    meta[name] = desc
+    meta.update({"/quit": "Leave Losna", "/log": "View or manage logs"})
+    return meta
+
+
+def print_help(skills=None):
+    """Prints the grouped, column-aligned help menu."""
+    T = Theme
+    usage_w = max(len(u) for _t, rows in COMMAND_GROUPS for u, _d in rows) + 2
+    print()
+    for title, rows in COMMAND_GROUPS:
+        print(f"{T.BORDER}\u256d\u2500 {T.GOLD}{title}{T.RESET}")
+        for usage, desc in rows:
+            print(f"{T.BORDER}\u2502{T.RESET}  {T.CYAN}{usage:<{usage_w}}{T.RESET}{T.GRAY}{desc}{T.RESET}")
+        print(f"{T.BORDER}\u2570\u2500{T.RESET}")
+    if skills:
+        print(f"{T.BORDER}\u256d\u2500 {T.GOLD}Skills{T.RESET}")
+        for sk in skills:
+            print(f"{T.BORDER}\u2502{T.RESET}  {T.CYAN}{'/' + sk['name']:<{usage_w}}{T.RESET}{T.GRAY}{_shorten(sk['description'], 70)}{T.RESET}")
+        print(f"{T.BORDER}\u2570\u2500{T.RESET}")
+    print(f"\n  {T.GRAY}Tip: try '@src/main.py explain this file' or '/pin Always write type hints'.{T.RESET}\n")
+
+
+
 class PromptCompleter(Completer):
     """
     Suggests completions for slash commands ('/') and workspace file mentions ('@').
     """
 
-    def __init__(self, commands):
+    def __init__(self, commands, meta=None):
         """
         Initializes PromptCompleter with slash command list.
 
         Args:
             commands (list[str]): List of valid slash commands.
+            meta (dict, optional): Maps command -> short description shown beside it.
         """
         self.commands = sorted(commands)
+        self.meta = meta or {}
 
     def get_completions(self, document, complete_event):
         """
@@ -58,7 +234,7 @@ class PromptCompleter(Completer):
             text_lower = text_before.lstrip().lower()
             for cmd in self.commands:
                 if cmd.lower().startswith(text_lower):
-                    yield Completion(cmd, start_position=-len(text_before.lstrip()))
+                    yield Completion(cmd, start_position=-len(text_before.lstrip()), display_meta=self.meta.get(cmd, ''))
             return
 
         # 2. File mention completion when typing '@'
@@ -567,7 +743,7 @@ class StreamBorderRenderer:
 
         if not self.started:
             self.started = True
-            header = " 🤖 Agent "
+            header = " 🤖 Losna "
             bar_len = max(self.cols - len(header) - 3, 10)
             sys.stdout.write(f"\n{self.P4}╭─{self.RESET}{self.P3}{header}{self.RESET}{self.P1}{'─' * bar_len}{self.RESET}\n")
             sys.stdout.write(f"{self.P1}│{self.RESET} ")
@@ -604,7 +780,7 @@ class StreamBorderRenderer:
 
         self._flush_table_buffer()
 
-        footer = f" ⏱️ {duration:.2f}s{usage_info} "
+        footer = f"{duration:.2f}s{usage_info} "
         bar_len = max(self.cols - len(footer) - 3, 10)
         sys.stdout.write(f"\n{self.P4}╰─{self.RESET}{self.GRAY}{footer}{self.RESET}{self.P1}{'─' * bar_len}{self.RESET}\n\n")
         sys.stdout.flush()
@@ -642,6 +818,8 @@ custom_style = Style.from_dict({
     'confirm': 'fg:#5c6370 italic',             # Dim gray italic hint for confirmation prompt
     'completion-menu.completion': 'bg:#2c313c #abb2bf',  # Dark slate background, soft white text
     'completion-menu.completion.current': 'bg:#00ff88 #000000 bold',  # Neon green background, black text when highlighted
+    'completion-menu.meta.completion': 'bg:#232731 #7f8794',           # Dim description beside each command
+    'completion-menu.meta.completion.current': 'bg:#00cc6e #1a1a1a',  # Description on the highlighted row
     'auto-suggest': 'fg:#5c6370 italic',        # Dim gray italic text for autosuggestions
 })
 
@@ -732,9 +910,11 @@ def get_user_input(skills):
         '/init-ai', '/max_tool_calls', '/timeout', '/usage',
         '/logs', '/log', '/key'
     ]
+    meta = command_descriptions()
     for s in skills:
         words.append(f"/{s['name']}")
-    completer = PromptCompleter(words)
+        meta[f"/{s['name']}"] = _shorten(s.get('description', ''), 50)
+    completer = PromptCompleter(words, meta)
     ps = get_prompt_session()
 
     try:
@@ -768,72 +948,52 @@ def get_user_input(skills):
         return "/exit"  # Return exit command to shut down the session
 
 
-def print_banner(model_name, project_path):
+def print_banner(model_name, project_path, detail=""):
     """
-    Renders a colored ASCII moon logo on the left and Losna CLI details on the right.
+    Renders the boxed header: product + version + model, then project path and session detail.
 
     Args:
         model_name (str): Active OpenRouter model name.
         project_path (str): Current workspace directory path.
+        detail (str, optional): Extra info appended to the second line (e.g. 'session #2').
     """
-    P1 = "\033[38;5;97m"                           # Soft Muted Purple
-    P2 = "\033[38;5;98m"                           # Soft Lavender Purple
-    P3 = "\033[38;5;140m"                          # Soft Lilac Violet
-    P4 = "\033[38;5;141m"                          # Soft Light Violet Glow
-    GOLD = "\033[38;5;220m"
-    AMBER = "\033[38;5;214m"
-    LIGHT_BLUE = "\033[1;38;5;75m"
-    WHITE = "\033[38;5;253m"
-    GRAY = "\033[38;5;244m"
-    RESET = "\033[0m"
+    T = Theme
+    width = min(term_width(), 64)
+    inner = width - 4
 
-    # Logo: 🌒 Waxing Crescent with Smooth Soft Purple Gradient (97 -> 98 -> 140 -> 141)
-    visual_logo = [
-        f"        {P1}.{P2}%{P3}%{P4}%{GOLD}**.{RESET}        ",
-        f"      {P1}%{P2}%o{P3}%%{P4}%%{GOLD}%**.{RESET}       ",
-        f"     {P1}%%{P2}%%{P3}0%{P4}%%%{AMBER}%%*{GOLD}*{RESET}      ",
-        f"    {P1}##{P2}##{P3}o#{P4}#####{AMBER}%+{GOLD}**{RESET}     ",
-        f"    {P1}##{P2}###{P3}#{P4}0####{AMBER}%+{GOLD}**{RESET}     ",
-        f"     {P1}%%{P2}%%{P3}o%{P4}%%%{AMBER}%%*{GOLD}*{RESET}      ",
-        f"      {P1}%{P2}%%{P3}%%{P4}%%%{GOLD}%**{RESET}      ",
-        f"        {P1}'{P2}%{P3}%{P4}%{GOLD}**'{RESET}        ",
-    ]
-    # Text lines on the right side
-    text_lines = [
-        "",
-        "",
-        f"{LIGHT_BLUE}Losna CLI {config.VERSION}{RESET}",
-        f"{WHITE}{model_name}{RESET}",
-        f"{GRAY}{project_path}{RESET}",
-    ]
+    left = f"{T.BOLD}🌒 Losna CLI{T.RESET} {T.GRAY}v{config.VERSION}{T.RESET}"
+    model = _shorten(model_name, max(10, inner - display_width(left) - 2))
+    gap = " " * max(2, inner - display_width(left) - display_width(model))
+    line1 = f"{left}{gap}{T.CYAN}{model}{T.RESET}"
 
-    # Print side-by-side
-    for i in range(len(visual_logo)):
-        right_text = text_lines[i] if i < len(text_lines) else ""
-        print(f"{visual_logo[i]}   {right_text}")
-    print()
+    tail = f" · {detail}" if detail else ""
+    path_room = max(10, inner - display_width(tail))
+    line2 = f"{T.GRAY}{_shorten(project_path, path_room, from_left=True)}{tail}{T.RESET}"
+
+    for row in render_box([line1, line2], width):
+        print(row)
 
 
 def print_session_header(session_id: int):
     """
-    Renders banner, current session ID, auto-loaded context notice, and command hints.
+    Renders the boxed banner, update notice, and a one-line command hint.
 
     Args:
         session_id (int): Active session database ID.
     """
     from . import prompts
+    T = Theme
     model_display = "Deepseek V4 flash" if "deepseek-v4-flash" in config.MODEL_NAME else config.MODEL_NAME.split("/")[-1].replace("-", " ").title()
     project_path = os.path.realpath(os.getcwd()).replace("\\", "/")
-    print_banner(model_display, project_path)
-    print(f"Current session: [{session_id}]")
     auto_fname, auto_fpath, _ = prompts.load_auto_ai_context()
-    if auto_fname:
-        print(f"  \033[1;36m[System]: Auto-loaded project AI instructions from '{auto_fname}' ({auto_fpath})\033[0m")
+    detail = f"session #{session_id}" + (f" · {auto_fname}" if auto_fname else "")
+    print_banner(model_display, project_path, detail)
+
     update_notice = _get_cached_update_notice()
     if update_notice:
         print(update_notice)
 
-    print("Commands: '/new <title>' new chat | '/switch <id>' change chat | '@file' attach file | '/ls' list dir | '/cd' change dir | '/init-ai' init blueprint | '/help' help menu | '/exit' or '/quit' to leave.\n")
+    print(f"{T.GRAY}/help commands · @file attach · /new chat · /exit quit{T.RESET}\n")
 
     # Trigger update checker in a non-blocking background thread (refreshes cache silently)
     _trigger_async_update_check()

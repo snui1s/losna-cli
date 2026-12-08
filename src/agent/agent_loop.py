@@ -16,6 +16,7 @@ from . import config
 from . import db
 from . import diff_utils
 from .tools import dispatch_tool, get_available_tools
+from . import ui
 from .ui import Spinner, StreamBorderRenderer
 from .diagnostics import check_openrouter_health, format_diagnostic_summary
 from .logger import get_logger
@@ -162,12 +163,12 @@ def run_agent_loop(ctx):
                 print(f"  [DEBUG] --- Loop iteration {loop_iteration} (attempt={attempt}, tool_calls_so_far={tool_call_count}) ---")
 
             if attempt > 0:
-                print(f"  [Retrying... {attempt}/{config.MAX_RETRIES}]")
+                print(f"  ⟳ Retrying {attempt}/{config.MAX_RETRIES}")
                 logger.info("Retrying agent loop attempt %d/%d for session #%s", attempt + 1, config.MAX_RETRIES, current_session_id)
 
             # --- Start timing AI processing ---
             if getattr(config, "DEBUG", False):
-                print(f"  [Thinking...] (sending {len(conversation_history)} messages to API)")
+                print(f"  … Thinking (sending {len(conversation_history)} messages to API)")
             agent_start_time = time.time()
 
             timeout_seconds = getattr(config, "API_TIMEOUT", 60)
@@ -375,7 +376,7 @@ def run_agent_loop(ctx):
                                 )
                             continue
                         else:
-                            print(f"  {RED}[System]: Operation aborted by user. Reverting to previous state.{RESET}\n")
+                            print(f"  {RED}✖ Operation aborted by user. Reverting to previous state.{RESET}\n")
                             ctx["conversation_history"] = list(safe_history_backup)
                             db.delete_messages_after(current_session_id, start_message_id)
                             break
@@ -430,7 +431,7 @@ def run_agent_loop(ctx):
                                 else:
                                     logger.warning("User declined dangerous command execution for tool '%s'", func_name)
                                     tool_result = "Error: Command execution declined by the user."
-                                    print("  [System]: Command declined by user.")
+                                    print("  ℹ Command declined by user.")
                         finally:
                             tool_spinner.stop()
 
@@ -439,9 +440,10 @@ def run_agent_loop(ctx):
                         # Print success checkmark only on actual success
                         if not str(tool_result).startswith("Error"):
                             logger.info("Tool '%s' finished successfully in %.2fs", func_name, tool_duration)
-                            print(f"  {GREEN}✔{RESET} Executed {CYAN}{func_name}{RESET} successfully.")
+                            ui.print_tool_result(func_name, args, tool_duration, ok=True)
                         else:
                             logger.warning("Tool '%s' returned error in %.2fs: %s", func_name, tool_duration, str(tool_result)[:300])
+                            ui.print_tool_result(func_name, args, tool_duration, ok=False)
 
                         # Automatically trigger visual diff after file modifications
                         if func_name in {"edit_local_file", "replace_in_file", "delete_local_file", "move_or_rename_file"} and not str(tool_result).startswith("Error"):
@@ -506,7 +508,7 @@ def run_agent_loop(ctx):
             RED = "\033[1;31m"
             RESET = "\033[0m"
             logger.warning("Agent loop interrupted by user (KeyboardInterrupt / Esc) in session #%s. Rolling back turn.", current_session_id)
-            print(f"\n{RED}  [System]: Operation canceled by user (Esc pressed).{RESET}\n")
+            print(f"\n{RED}  ✖ Operation canceled by user (Esc pressed).{RESET}\n")
             ctx["conversation_history"] = list(safe_history_backup)
             db.delete_messages_after(current_session_id, start_message_id)
             break
@@ -519,7 +521,7 @@ def run_agent_loop(ctx):
                     renderer.finish_intermediate()
                 except Exception:
                     pass
-            print(f"  [Error]: {e}")
+            print(f"  ✖ {e}")
 
             # Run diagnostic check to give actionable insights to the user
             try:
@@ -545,6 +547,6 @@ def run_agent_loop(ctx):
                 time.sleep(config.RETRY_DELAY)
             else:
                 logger.error("Max retries (%d) exhausted for session #%s. Turn failed.", config.MAX_RETRIES, current_session_id)
-                print("  [System]: Max retries reached. Please try asking again.\n")
+                print("  ✖ Max retries reached. Please try asking again.\n")
                 ctx["conversation_history"] = conversation_history[:-1]
                 break
