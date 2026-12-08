@@ -19,6 +19,11 @@ try {
   console.warn('Could not read version from pyproject.toml:', err);
 }
 
+// GitHub Pages serves the site under /losna-cli; Vercel (which sets VERCEL during builds) serves it at the root.
+// An explicit NEXT_PUBLIC_BASE_PATH still wins elsewhere.
+const onVercel = Boolean(process.env.VERCEL);
+const basePath = onVercel ? '' : process.env.NEXT_PUBLIC_BASE_PATH || (isProd ? '/losna-cli' : '');
+
 const nextConfig = {
   reactStrictMode: true,
   output: 'export',
@@ -26,9 +31,9 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
-  basePath: process.env.NEXT_PUBLIC_BASE_PATH || (isProd ? '/losna-cli' : ''),
+  basePath,
   env: {
-    NEXT_PUBLIC_BASE_PATH: process.env.NEXT_PUBLIC_BASE_PATH || (isProd ? '/losna-cli' : ''),
+    NEXT_PUBLIC_BASE_PATH: basePath,
     NEXT_PUBLIC_APP_VERSION: appVersion,
   },
 };
