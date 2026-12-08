@@ -18,8 +18,34 @@ from .embedding_utils import (
     vector_from_json,
 )
 
-# Resolved to always place agent_data.db at the project root directory
-DB_PATH = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "agent_data.db"))
+# Legacy location: agent_data.db used to live at the project root.
+_LEGACY_DB_PATH = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "agent_data.db"))
+
+
+def _resolve_db_path():
+    """
+    Returns the database path: $LOSNA_DB_PATH if set, else ~/.losna/agent_data.db.
+    On first run, copies a legacy project-root database to the new location so
+    existing chats are kept (the old file is left in place).
+    """
+    override = os.environ.get("LOSNA_DB_PATH")
+    if override:
+        return os.path.abspath(override)
+
+    new_path = os.path.join(os.path.expanduser("~"), ".losna", "agent_data.db")
+    try:
+        os.makedirs(os.path.dirname(new_path), exist_ok=True)
+        if not os.path.exists(new_path) and os.path.isfile(_LEGACY_DB_PATH)                 and os.path.abspath(_LEGACY_DB_PATH) != os.path.abspath(new_path):
+            import shutil
+            for suffix in ("", "-wal", "-shm"):
+                if os.path.exists(_LEGACY_DB_PATH + suffix):
+                    shutil.copy2(_LEGACY_DB_PATH + suffix, new_path + suffix)
+    except OSError:
+        pass
+    return new_path
+
+
+DB_PATH = _resolve_db_path()
 
 
 def get_connection(timeout=10.0):

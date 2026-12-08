@@ -64,7 +64,7 @@ def install_plugin(repo_url: str, skill_name: str = None) -> str:
 
             selected_src = None
             for cand in candidates:
-                if os.path.isdir(cand) and os.path.isfile(os.path.join(cand, "SKILL.md")):
+                if os.path.isdir(cand) and skills_loader.find_skill_file(cand):
                     selected_src = cand
                     break
 
@@ -83,7 +83,7 @@ def install_plugin(repo_url: str, skill_name: str = None) -> str:
             for root, dirs, files in os.walk(temp_dir):
                 if ".git" in root or ".venv" in root:
                     continue
-                if "SKILL.md" in files:
+                if any(f.lower() == "skill.md" for f in files):
                     found_skills.append(root)
 
             if not found_skills:
