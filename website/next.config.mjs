@@ -5,7 +5,7 @@ import path from 'node:path';
 const isProd = process.env.NODE_ENV === 'production';
 
 // Dynamically extract version from root pyproject.toml
-let appVersion = '0.9.0';
+let appVersion = '1.0.0';
 try {
   const pyprojectPath = path.resolve(process.cwd(), '..', 'pyproject.toml');
   if (fs.existsSync(pyprojectPath)) {
