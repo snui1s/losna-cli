@@ -1,3 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <text x="50%" y="52%" text-anchor="middle" dominant-baseline="central" font-size="75">🌒</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="9" fill="#fbbf24" opacity="0.28"/>
+  <path d="M12 3A9 9 0 0 1 12 21A5 9 0 0 0 12 3Z" fill="#fbbf24"/>
 </svg>

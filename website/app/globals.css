@@ -1,187 +1,143 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700;800&display=swap');
+@import 'tailwindcss';
+
+/*
+ * Semantic design tokens, named by what they do. Components never use a literal colour or radius.
+ * Dark is the default; light follows the system. Set data-theme="light" or "dark" on <html> to force one.
+ * Neutrals are tinted (no pure black or white). One vivid accent (amber) marks the most important thing;
+ * everything else is monochrome. Status colours are used only for status.
+ */
+@theme {
+  --color-canvas: #0c0b12;
+  --color-surface-elevated: #15131f;
+  --color-surface-sunken: #100e18;
+  --color-border-subtle: #29263a;
+  --color-text-primary: #f1efe9;
+  --color-text-muted: #a29eae;
+  --color-action-primary: #f59e0b;
+  --color-action-primary-ink: #140f02;
+  --color-accent-text: #fbbf24;
+  --color-status-ok: #4ade80;
+  --color-status-bad: #f87171;
+
+  /* Terminal panel: dark in both themes, so it has its own fixed palette. */
+  --color-term: #0d0b14;
+  --color-term-bar: #151220;
+  --color-term-ink: #d9d6e0;
+  --color-term-hi: #f4f1ea;
+  --color-term-muted: #9b97a8;
+  --color-term-accent: #fbbf24;
+  --color-term-ok: #4ade80;
+  --color-term-bad: #f87171;
+  --color-dot-red: #ff5f56;
+  --color-dot-yellow: #ffbd2e;
+  --color-dot-green: #27c93f;
+
+  --font-sans: var(--font-body), system-ui, sans-serif;
+  --font-display: var(--font-heading), var(--font-body), system-ui, sans-serif;
+  --font-mono: var(--font-code), ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+
+  --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 140ms;
+
+  --breakpoint-*: initial;
+  --breakpoint-tablet: 48rem;
+  --breakpoint-wide: 64rem;
+}
 
 :root {
-  --bg-primary: #0a0714;
-  --bg-secondary: #110d22;
-  --bg-tertiary: #17122e;
-  --bg-glass: rgba(17, 13, 34, 0.85);
-  --bg-glass-card: rgba(19, 15, 38, 0.65);
-  --bg-glass-hover: rgba(28, 22, 54, 0.85);
-
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-active: rgba(245, 158, 11, 0.35);
-  --border-violet: rgba(139, 92, 246, 0.3);
-
-  /* Lunar color palette: Violet / Purple + Warm Moon Amber / Orange */
-  --moon-gold: #fbbf24;
-  --moon-amber: #f59e0b;
-  --moon-orange: #f97316;
-  --lunar-violet: #a78bfa;
-  --lunar-purple: #8b5cf6;
-  --lunar-deep-purple: #6d28d9;
-
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-display: 'Outfit', sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  color-scheme: dark;
 }
 
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    color-scheme: light;
+    --color-canvas: #faf9f6;
+    --color-surface-elevated: #fffdf9;
+    --color-surface-sunken: #f1eee7;
+    --color-border-subtle: #ddd8cc;
+    --color-text-primary: #141413;
+    --color-text-muted: #5c5a55;
+    --color-accent-text: #8a4a07;
+    --color-status-ok: #166534;
+    --color-status-bad: #b91c1c;
+  }
 }
 
-html {
-  scroll-behavior: smooth;
-  background-color: var(--bg-primary);
-  color: var(--text-primary);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
+:root[data-theme='light'] {
+  color-scheme: light;
+  --color-canvas: #faf9f6;
+  --color-surface-elevated: #fffdf9;
+  --color-surface-sunken: #f1eee7;
+  --color-border-subtle: #ddd8cc;
+  --color-text-primary: #141413;
+  --color-text-muted: #5c5a55;
+  --color-accent-text: #8a4a07;
+  --color-status-ok: #166534;
+  --color-status-bad: #b91c1c;
 }
 
-body {
-  min-height: 100vh;
-  position: relative;
-  overflow-x: hidden;
-  background: var(--bg-primary);
-}
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5rem;
+    background-color: var(--color-canvas);
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
 
-/* Typography helper classes */
-h1, h2, h3, h4, h5, h6 {
-  font-family: var(--font-display);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--text-primary);
-}
+  body {
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
 
-code, pre {
-  font-family: var(--font-mono);
-}
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
 
-/* Links & buttons */
-a {
-  color: inherit;
-  text-decoration: none;
-}
+  code,
+  pre,
+  table,
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
 
-button {
-  font-family: inherit;
-  cursor: pointer;
-  border: none;
-  outline: none;
-  background: none;
-}
+  code,
+  pre {
+    font-family: var(--font-mono);
+  }
 
-/* Glassmorphism helpers */
-.glass-panel {
-  background: var(--bg-glass-card);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--border-subtle);
-  border-radius: 16px;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-}
+  /* One visible focus style for the whole app. */
+  :focus-visible {
+    outline: 2px solid var(--color-accent-text);
+    outline-offset: 2px;
+  }
 
-.glass-panel:hover {
-  border-color: var(--border-violet);
-  box-shadow: 0 10px 30px -10px var(--glow-violet);
-}
+  ::selection {
+    background: color-mix(in srgb, var(--color-action-primary) 35%, transparent);
+  }
 
-/* Buttons */
-.btn-primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  background: #f59e0b;
-  color: #0a0714;
-  font-weight: 600;
-  font-size: 0.95rem;
-  padding: 10px 22px;
-  border-radius: 8px;
-  transition: all 0.15s ease;
-}
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
 
-.btn-primary:hover {
-  background: #fbbf24;
-  transform: translateY(-1px);
-}
-
-.btn-secondary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-primary);
-  font-weight: 500;
-  font-size: 0.95rem;
-  padding: 10px 20px;
-  border-radius: 10px;
-  border: 1px solid var(--border-subtle);
-  transition: all 0.2s ease;
-}
-
-.btn-secondary:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.2);
-  color: #ffffff;
-}
-
-/* Badges */
-.badge-lunar {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  background: rgba(245, 158, 11, 0.08);
-  border: 1px solid rgba(245, 158, 11, 0.25);
-  color: var(--moon-amber);
-  font-size: 0.8rem;
-  font-weight: 500;
-  padding: 5px 14px;
-  border-radius: 9999px;
-  letter-spacing: 0.02em;
-}
-
-.badge-purple {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: rgba(139, 92, 246, 0.1);
-  border: 1px solid rgba(139, 92, 246, 0.25);
-  color: var(--lunar-violet);
-  font-size: 0.75rem;
-  font-weight: 500;
-  padding: 3px 10px;
-  border-radius: 6px;
-}
-
-/* Custom scrollbar */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-::-webkit-scrollbar-track {
-  background: var(--bg-primary);
-}
-::-webkit-scrollbar-thumb {
-  background: #252433;
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #38364d;
-}
-
-/* Animations */
-@keyframes pulseGlow {
-  0%, 100% { opacity: 0.4; }
-  50% { opacity: 0.7; }
-}
-
-.animate-pulse-glow {
-  animation: pulseGlow 6s ease-in-out infinite;
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
 }
