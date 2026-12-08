@@ -217,3 +217,12 @@ def test_apply_extracted_facts_end_to_end(tmp_path, monkeypatch):
     assert (saved, superseded, skipped) == (1, 0, 2)
     assert len(batch_calls) == 1
     assert sorted(db.get_all_fact_texts()) == ["User likes tea", "User uses Windows"]
+
+
+def test_superseded_fact_no_longer_blocks_later_adds():
+    """SUPERSEDE then ADD in one batch: the old fact's vector must not cause a false duplicate."""
+    index = db.MemoryIndex([{"fact_text": "Editor is VS Code", "embedding": eu.vector_to_blob([1.0, 0.0])}])
+    index.remove_text("Editor is VS Code")
+    index.add("Editor is Neovim", [0.0, 1.0])
+    assert not index.is_duplicate("Uses VS Code for notebooks", [0.99, 0.05])
+    assert index.is_duplicate("Likes Neovim", [0.02, 1.0])

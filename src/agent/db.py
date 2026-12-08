@@ -556,40 +556,34 @@ def delete_fact_by_text(fact_text, replaced_by_text=None):
 
 class MemoryIndex:
     """
-    In-memory snapshot of stored fact texts and unit vectors, loaded once and reused for
-    many duplicate checks (instead of re-reading and re-parsing the table per fact).
+    In-memory snapshot of stored facts (lower-cased text + unit vector), loaded once and reused
+    for many duplicate checks instead of re-reading and re-parsing the table per fact.
     """
 
     def __init__(self, rows=()):
-        self._vectors = []   # unit vectors of known facts
-        self._texts = set()  # lower-cased fact texts, for exact-match fallback
+        self._entries = []  # list of (lower-cased text, unit vector or None)
         for row in rows:
-            self._texts.add(row["fact_text"].strip().lower())
-            vec = decode_unit_vector(row["embedding"])
-            if vec:
-                self._vectors.append(vec)
+            self._entries.append((row["fact_text"].strip().lower(), decode_unit_vector(row["embedding"])))
 
     def is_duplicate(self, text, vector=None, threshold=0.88):
         """True if text exactly matches a known fact, or vector is >= threshold similar to one."""
-        if text.strip().lower() in self._texts:
-            return True
+        key = text.strip().lower()
         unit = normalize_vector(vector) if vector else None
-        if unit:
-            for known in self._vectors:
-                if dot_product(unit, known) >= threshold:
-                    return True
+        for known_text, known_vec in self._entries:
+            if known_text == key:
+                return True
+            if unit and known_vec and dot_product(unit, known_vec) >= threshold:
+                return True
         return False
 
     def add(self, text, vector=None):
         """Records a newly saved fact so later facts in the same batch are checked against it."""
-        self._texts.add(text.strip().lower())
-        unit = normalize_vector(vector) if vector else None
-        if unit:
-            self._vectors.append(unit)
+        self._entries.append((text.strip().lower(), normalize_vector(vector) if vector else None))
 
     def remove_text(self, text):
-        """Forgets a superseded fact's text (its vector may linger; harmless for dedup)."""
-        self._texts.discard(text.strip().lower())
+        """Forgets a superseded fact entirely (text and vector), as if it had been deleted."""
+        key = text.strip().lower()
+        self._entries = [e for e in self._entries if e[0] != key]
 
 
 def load_memory_index():
