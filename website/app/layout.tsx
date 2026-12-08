@@ -1,25 +1,26 @@
 import type { Metadata } from 'next';
+import { Bricolage_Grotesque, IBM_Plex_Sans, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 
+// Display: a grotesque with character. Body: a readable technical sans. Mono: data, commands, labels.
+const heading = Bricolage_Grotesque({ subsets: ['latin'], variable: '--font-heading', display: 'swap' });
+const body = IBM_Plex_Sans({ subsets: ['latin'], weight: ['400', '500', '700'], variable: '--font-body', display: 'swap' });
+const code = JetBrains_Mono({ subsets: ['latin'], variable: '--font-code', display: 'swap' });
+
 export const metadata: Metadata = {
-  title: 'Losna CLI 🌒 | Deep AI Terminal Assistant & Security Auditing',
-  description: 'An all-around, deep AI terminal assistant built for deep code comprehension, architecture inspection, vulnerability detection, and true BYOK freedom.',
-  keywords: ['AI Terminal', 'CLI', 'Security Audit', 'OpenRouter', 'BYOK', 'DeepSeek', 'Claude', 'Code Review'],
-  icons: {
-    icon: `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext x='50%25' y='52%25' text-anchor='middle' dominant-baseline='central' font-size='75'%3E🌒%3C/text%3E%3C/svg%3E`,
+  title: {
+    default: 'Losna CLI | A terminal AI that remembers the whole conversation',
+    template: '%s | Losna CLI',
   },
+  description:
+    'A terminal AI companion built for long conversations: persistent SQLite memory, prompt caching, and tools that code, search and review security when you ask. Bring your own OpenRouter key.',
+  keywords: ['AI Terminal', 'CLI', 'Security Audit', 'OpenRouter', 'BYOK', 'DeepSeek', 'Claude', 'Code Review'],
 };
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body>
-        {children}
-      </body>
+    <html lang="en" className={`${heading.variable} ${body.variable} ${code.variable}`}>
+      <body className="bg-canvas font-sans text-text-primary">{children}</body>
     </html>
   );
 }

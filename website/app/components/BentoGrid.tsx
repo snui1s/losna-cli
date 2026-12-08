@@ -1,325 +1,114 @@
-'use client';
+const inline = 'font-mono text-[0.92em] text-text-primary';
 
-import React from 'react';
-import { Key, ShieldAlert, Database, Globe, Cpu, Puzzle, AlertTriangle, FileCode, CheckCircle2, Languages, Clock, Sparkles } from 'lucide-react';
+const columns = [
+  {
+    title: 'Answers in your language',
+    body: (
+      <>
+        Strict language matching keeps Thai and English natural, and stops stray Chinese characters or thinking tokens
+        from leaking into replies.
+      </>
+    ),
+  },
+  {
+    title: 'Codes when you ask',
+    body: (
+      <>
+        File edits and shell commands wait for a <code className={inline}>(y/n)</code>. Turn on{' '}
+        <code className={inline}>/readonly</code> and the write tools disappear from the model entirely.
+      </>
+    ),
+  },
+  {
+    title: 'Searches the web',
+    body: (
+      <>
+        <code className={inline}>/search</code> queries Tavily. Trafilatura strips ads and popups, so clean Markdown goes
+        straight into the conversation.
+      </>
+    ),
+  },
+];
 
+/** Features: only cells that show real UI sit in surfaces; the rest is type and hairlines. */
 export default function BentoGrid() {
   return (
-    <section id="features" style={{
-      padding: '80px 24px',
-      maxWidth: '1200px',
-      margin: '0 auto',
-      position: 'relative',
-    }}>
-      <div style={{ textAlign: 'center', marginBottom: '48px' }}>
-        <h2 style={{ fontSize: 'clamp(1.8rem, 3.5vw, 2.6rem)', marginBottom: '14px' }}>
-          Built to Talk for Hours — And Act When Asked
+    <section id="features" className="border-t border-border-subtle">
+      <div className="mx-auto max-w-300 px-4 py-24 tablet:px-8">
+        <p className="mb-4 font-mono text-xs uppercase tracking-[0.08em] text-text-muted">01 / Features</p>
+        <h2 className="mb-14 max-w-180 text-[clamp(2rem,4.5vw,3.5rem)] leading-[1] tracking-[-0.03em]">
+          Memory first. Tools when you ask for them.
         </h2>
-        <p style={{ color: 'var(--text-secondary)', maxWidth: '680px', margin: '0 auto', fontSize: '1.05rem', lineHeight: 1.6 }}>
-          Most terminal AI tools lose their memory after 10 messages. Losna CLI is architected for marathon conversations that stay sharp all day, with a full set of workspace and coding tools ready whenever you need them.
-        </p>
-      </div>
 
-      {/* Bento Grid layout */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(12, 1fr)',
-        gap: '20px',
-      }}>
-        {/* Card 1: Memory & Compaction (Span 7) */}
-        <div className="glass-panel" style={{
-          gridColumn: 'span 7',
-          padding: '32px',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-        }}>
-          <div>
-            <div style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '10px',
-              background: 'rgba(245, 158, 11, 0.12)',
-              border: '1px solid rgba(245, 158, 11, 0.3)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--moon-amber)',
-              marginBottom: '20px',
-            }}>
-              <Database size={22} />
-            </div>
-            <h3 style={{ fontSize: '1.35rem', marginBottom: '10px' }}>
-              Chat That Never Forgets: SQLite Memory & Auto-Compaction
-            </h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '20px' }}>
-              Have deep, winding conversations across hours or days. Losna automatically compacts message history into structured context summaries while saving facts into local SQLite (<code style={{ color: '#fbbf24' }}>~/.losna/agent_data.db</code>). Pin eternal rules with <code style={{ color: 'var(--moon-gold)' }}>/pin</code> that persist across restarts.
+        <div className="grid gap-4 wide:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]">
+          <div className="min-w-0">
+            <pre className="overflow-x-auto rounded-lg bg-term p-5 font-mono text-sm leading-relaxed text-term-ink">
+              <span className="text-term-muted">you &gt; </span>
+              <span className="text-term-hi">...turn 28 of the architecture review</span>
+              {'\n'}
+              <span className="text-term-muted">i Memory full. Triggering Compaction...</span>
+              {'\n'}
+              <span className="text-term-muted">i Archived 6 messages.</span>
+              {'\n'}
+              <span className="text-term-accent">i Memory: Saved 2, Superseded 1, Skipped 3 (Auto-Pinned 1)</span>
+              {'\n\n'}
+              <span className="text-term-muted">you &gt; </span>
+              <span className="text-term-hi">/pins</span>
+              {'\n'}
+              <span className="text-term-muted">  1  </span>Prefers async/await and strict type hints
+              {'\n'}
+              <span className="text-term-muted">  2  </span>Keep answers short; reply in the language I write in
+            </pre>
+            <h3 className="mb-2 mt-5 text-2xl">The context window is not the limit</h3>
+            <p className="max-w-150 leading-relaxed text-text-muted">
+              Old turns are compacted into a summary and durable facts go into local SQLite (
+              <code className={inline}>~/.losna/agent_data.db</code>). Pin a rule with <code className={inline}>/pin</code>{' '}
+              and it comes back in every session.
             </p>
           </div>
 
-          <div style={{
-            background: 'rgba(0, 0, 0, 0.35)',
-            border: '1px solid var(--border-subtle)',
-            borderRadius: '10px',
-            padding: '14px 18px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontFamily: 'var(--font-mono)',
-            fontSize: '0.82rem',
-            color: 'var(--text-secondary)',
-          }}>
-            <span>Multi-Turn Summary + Pinned Memory</span>
-            <span style={{ color: '#4ade80' }}>Zero context amnesia</span>
+          <div className="flex flex-col justify-between rounded-lg bg-surface-elevated p-6">
+            <p className="tabular font-display text-[clamp(3.5rem,8vw,5.5rem)] font-bold leading-none tracking-[-0.04em] text-accent-text">
+              90%
+            </p>
+            <div>
+              <h3 className="mb-2 mt-6 text-xl">Cheaper long chats</h3>
+              <p className="text-sm leading-relaxed text-text-muted">
+                The static prompt, project readme and pinned memory are prefix-cached on OpenRouter, up to 90% off those
+                tokens. Direct billing, no markup.
+              </p>
+            </div>
           </div>
         </div>
 
-        {/* Card 2: Prompt Caching & BYOK (Span 5) */}
-        <div className="glass-panel" style={{
-          gridColumn: 'span 5',
-          padding: '32px',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-        }}>
-          <div>
-            <div style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '10px',
-              background: 'rgba(139, 92, 246, 0.15)',
-              border: '1px solid rgba(139, 92, 246, 0.3)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--lunar-violet)',
-              marginBottom: '20px',
-            }}>
-              <Clock size={22} />
+        <div className="mt-16 grid gap-10 border-t border-border-subtle pt-8 tablet:grid-cols-3 tablet:gap-8">
+          {columns.map((item) => (
+            <div key={item.title}>
+              <h3 className="mb-2 text-lg">{item.title}</h3>
+              <p className="text-sm leading-relaxed text-text-muted">{item.body}</p>
             </div>
-            <h3 style={{ fontSize: '1.35rem', marginBottom: '10px' }}>
-              Prompt Caching: Marathon Chats on a Budget
-            </h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.6 }}>
-              Connect directly via OpenRouter. Static personas, project readmes, and pinned memories are prefix-cached for up to <strong style={{ color: 'var(--moon-gold)' }}>90% token discounts</strong>. Chat all day without worrying about API bills.
-            </p>
-          </div>
-
-          <div style={{
-            marginTop: '20px',
-            padding: '10px 14px',
-            borderRadius: '8px',
-            background: 'rgba(139, 92, 246, 0.1)',
-            border: '1px solid rgba(139, 92, 246, 0.25)',
-            color: '#c4b5fd',
-            fontSize: '0.82rem',
-            fontFamily: 'var(--font-mono)',
-          }}>
-            ⚡ Ephemeral Cache Control: 90% cheaper, sub-second TTFT
-          </div>
+          ))}
         </div>
 
-        {/* Card 3: Natural Language & Zero Bleed (Span 4) */}
-        <div className="glass-panel" style={{
-          gridColumn: 'span 4',
-          padding: '28px',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-        }}>
+        <div className="mt-16 grid gap-6 border-t border-border-subtle pt-8 wide:grid-cols-[minmax(0,3fr)_minmax(0,7fr)] wide:gap-14">
           <div>
-            <div style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '10px',
-              background: 'rgba(34, 197, 94, 0.12)',
-              border: '1px solid rgba(34, 197, 94, 0.3)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#4ade80',
-              marginBottom: '18px',
-            }}>
-              <Languages size={20} />
-            </div>
-            <h3 style={{ fontSize: '1.2rem', marginBottom: '8px' }}>
-              Natural Flow, Zero Bleed
-            </h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.55 }}>
-              Strict language enforcement guarantees natural, fluent Thai and English. Strictly prevents random Chinese characters or thinking tokens from bleeding into your conversations.
+            <h3 className="mb-2 text-lg">Context from a path, skills from GitHub</h3>
+            <p className="text-sm leading-relaxed text-text-muted">
+              Mention a file and its code is injected into the prompt. Add skills as markdown in{' '}
+              <code className={inline}>./skills/</code> or install them from a repository.
             </p>
           </div>
-
-          <div style={{
-            marginTop: '16px',
-            display: 'flex',
-            gap: '6px',
-            flexWrap: 'wrap',
-          }}>
-            <span className="badge-purple">100% Fluent Thai</span>
-            <span className="badge-purple">Zero Chinese Bleed</span>
-          </div>
-        </div>
-
-        {/* Card 4: And It Codes Too (Span 4) */}
-        <div className="glass-panel" style={{
-          gridColumn: 'span 4',
-          padding: '28px',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-        }}>
-          <div>
-            <div style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '10px',
-              background: 'rgba(56, 189, 248, 0.12)',
-              border: '1px solid rgba(56, 189, 248, 0.3)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#38bdf8',
-              marginBottom: '18px',
-            }}>
-              <FileCode size={20} />
-            </div>
-            <h3 style={{ fontSize: '1.2rem', marginBottom: '8px' }}>
-              And It Codes Too
-            </h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.55 }}>
-              Ready to code? Full tool capabilities: file edits, terminal commands with safety gates, <code style={{ color: '#38bdf8' }}>/readonly</code> mode for safe discussions, and diff reviews.
-            </p>
-          </div>
-
-          <div style={{
-            marginTop: '16px',
-            display: 'flex',
-            gap: '6px',
-            flexWrap: 'wrap',
-          }}>
-            <span className="badge-purple">/readonly</span>
-            <span className="badge-purple">Interactive (y/n)</span>
-            <span className="badge-purple">File Tools</span>
-          </div>
-        </div>
-
-        {/* Card 5: Live Web Research & Trafilatura (Span 4) */}
-        <div className="glass-panel" style={{
-          gridColumn: 'span 4',
-          padding: '28px',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-        }}>
-          <div>
-            <div style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '10px',
-              background: 'rgba(245, 158, 11, 0.12)',
-              border: '1px solid rgba(245, 158, 11, 0.3)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--moon-amber)',
-              marginBottom: '18px',
-            }}>
-              <Globe size={20} />
-            </div>
-            <h3 style={{ fontSize: '1.2rem', marginBottom: '8px' }}>
-              Trafilatura & Live Search
-            </h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.55 }}>
-              Fetch RFCs, docs, and news on the fly with <code style={{ color: '#fbbf24' }}>/search</code> via Tavily. Trafilatura strips ads and popups to bring pure markdown straight into the conversation.
-            </p>
-          </div>
-
-          <div style={{
-            marginTop: '16px',
-            display: 'flex',
-            gap: '6px',
-            flexWrap: 'wrap',
-          }}>
-            <span className="badge-purple">/search</span>
-            <span className="badge-purple">read_web_page</span>
-            <span className="badge-purple">Ad-Free Markdown</span>
-          </div>
-        </div>
-
-        {/* Card 6: Smart @file Mentions & GitHub Plugin System (Span 12) */}
-        <div className="glass-panel" style={{
-          gridColumn: 'span 12',
-          padding: '30px 32px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '24px',
-        }}>
-          <div style={{ maxWidth: '650px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
-              <div style={{
-                width: '34px',
-                height: '34px',
-                borderRadius: '8px',
-                background: 'rgba(34, 197, 94, 0.12)',
-                border: '1px solid rgba(34, 197, 94, 0.3)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#4ade80',
-              }}>
-                <Puzzle size={18} />
-              </div>
-              <h3 style={{ fontSize: '1.25rem' }}>
-                Smart <code style={{ color: 'var(--moon-amber)' }}>@file</code> Context & GitHub-Powered Skill Plugins
-              </h3>
-            </div>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.6 }}>
-              Mention any file with <code style={{ color: '#fbbf24' }}>@path/to/file</code> directly in your prompt to inject its code into context without manual copy-pasting. 
-              Extend agent capabilities with custom markdown skills in <code style={{ color: '#fff' }}>./skills/</code> or install open-source skills straight from GitHub using <code style={{ color: '#4ade80' }}>/plugin add &lt;url&gt;</code>.
-            </p>
-          </div>
-
-          <div style={{
-            display: 'flex',
-            gap: '10px',
-            flexWrap: 'wrap',
-          }}>
-            <div style={{
-              background: 'rgba(0, 0, 0, 0.4)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: '8px',
-              padding: '10px 14px',
-              fontFamily: 'var(--font-mono)',
-              fontSize: '0.8rem',
-              color: 'var(--text-secondary)',
-            }}>
-              @src/agent/logger.py review
-            </div>
-            <div style={{
-              background: 'rgba(0, 0, 0, 0.4)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: '8px',
-              padding: '10px 14px',
-              fontFamily: 'var(--font-mono)',
-              fontSize: '0.8rem',
-              color: '#4ade80',
-            }}>
-              /plugin add &lt;github-repo&gt;
-            </div>
-          </div>
+          <pre className="min-w-0 overflow-x-auto rounded-lg bg-surface-sunken p-5 font-mono text-sm leading-relaxed text-text-primary">
+            <span className="text-text-muted">you &gt; </span>@src/agent/logger.py review the log rotation
+            {'\n'}
+            <span className="text-text-muted">i Attached context from @src/agent/logger.py</span>
+            {'\n\n'}
+            <span className="text-text-muted">you &gt; </span>/plugin add https://github.com/&lt;owner&gt;/&lt;skills-repo&gt;
+            {'\n'}
+            <span className="text-text-muted">i Installed the skills into ./skills/</span>
+          </pre>
         </div>
       </div>
-
-      <style jsx>{`
-        @media (max-width: 900px) {
-          .glass-panel {
-            grid-column: span 12 !important;
-          }
-        }
-      `}</style>
     </section>
   );
 }
