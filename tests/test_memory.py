@@ -10,6 +10,8 @@ from unittest.mock import patch, MagicMock
 import pytest
 
 from src.agent.memory import _parse_compaction_response, compact_memory
+from src.agent.db import MemoryIndex
+from src.agent.embedding_utils import vector_to_blob
 
 
 # =============================================================================
@@ -162,7 +164,8 @@ class TestCompactMemory:
             mock_client.chat.send.return_value = mock_response
 
             mock_db.get_all_fact_texts.return_value = []
-            mock_db.fact_exists.return_value = False
+            mock_db.embed_facts.side_effect = lambda texts: [None] * len(texts)
+            mock_db.load_memory_index.return_value = MemoryIndex([])
             mock_db.load_pinned_memory.return_value = []
             mock_db.load_relevant_memory.return_value = []
             mock_db.count_memory.return_value = 0
@@ -180,6 +183,8 @@ class TestCompactMemory:
 
             assert mock_db.archive_messages.called, "archive_messages should be called"
             assert mock_db.save_memory_fact.call_count == 2, "Two new facts should be saved"
+            assert mock_db.embed_facts.call_count == 1, "All fact texts must be embedded in ONE batch call"
+            assert mock_db.embed_facts.call_args[0][0] == ["User was testing the assistant", "User sent 15 messages"]
             mock_db.update_compaction_state.assert_called_once()
 
             assert len(result) == 4  # 1 system (with summary) + 3 recent messages
@@ -203,10 +208,15 @@ class TestCompactMemory:
             mock_response.choices[0].message.content = mock_raw_response
             mock_client.chat.send.return_value = mock_response
 
-            mock_db.get_all_fact_texts.return_value = ["User likes testing"]
+            mock_db.get_all_fact_texts.return_value = ["User enjoys testing"]
             mock_db.load_pinned_memory.return_value = []
             mock_db.load_relevant_memory.return_value = []
-            mock_db.fact_exists.side_effect = lambda f: f == "User likes testing"
+            # Stored fact has vector [1, 0]; the first new fact is almost parallel (a real near-duplicate
+            # with different wording), the second is orthogonal (genuinely new).
+            mock_db.load_memory_index.return_value = MemoryIndex(
+                [{"fact_text": "User enjoys testing", "embedding": vector_to_blob([1.0, 0.0])}]
+            )
+            mock_db.embed_facts.return_value = [[0.99, 0.1], [0.0, 1.0]]
             mock_db.get_compaction_state.return_value = (0, "")
 
             compact_memory(
@@ -219,7 +229,63 @@ class TestCompactMemory:
             )
 
             assert mock_db.save_memory_fact.call_count == 1
-            mock_db.save_memory_fact.assert_called_with("User is persistent", "test-session", is_pinned=False)
+            mock_db.save_memory_fact.assert_called_with(
+                "User is persistent", "test-session", is_pinned=False, vector=[0.0, 1.0]
+            )
+
+    def test_compaction_deduplicates_within_one_batch(self, sample_history):
+        """Two near-identical facts in the SAME batch: only the first is saved."""
+        mock_raw_response = (
+            "SUMMARY: Dupes.\n"
+            'FACTS: [{"action": "ADD", "text": "User likes Vim"}, {"action": "ADD", "text": "The user really likes Vim"}]'
+        )
+        with (
+            patch("src.agent.memory.OpenRouter") as mock_openrouter,
+            patch("src.agent.memory.db") as mock_db,
+        ):
+            mock_client = MagicMock()
+            mock_openrouter.return_value.__enter__.return_value = mock_client
+            mock_client.chat.send.return_value.choices[0].message.content = mock_raw_response
+            mock_db.get_all_fact_texts.return_value = []
+            mock_db.load_pinned_memory.return_value = []
+            mock_db.load_relevant_memory.return_value = []
+            mock_db.load_memory_index.return_value = MemoryIndex([])
+            mock_db.embed_facts.return_value = [[1.0, 0.0], [0.98, 0.05]]
+            mock_db.get_compaction_state.return_value = (0, "")
+
+            compact_memory(sample_history, 5, 3, "test-model", "sys", session_id="test-session")
+
+            assert mock_db.embed_facts.call_count == 1
+            assert mock_db.save_memory_fact.call_count == 1
+            assert mock_db.save_memory_fact.call_args[0][0] == "User likes Vim"
+
+    def test_compaction_falls_back_to_exact_match_when_embedding_fails(self, sample_history):
+        """If the batch embedding fails (all None), exact-text duplicates are still skipped and nothing re-embeds."""
+        mock_raw_response = (
+            "SUMMARY: x.\n"
+            'FACTS: [{"action": "ADD", "text": "User likes testing"}, {"action": "ADD", "text": "User is new"}]'
+        )
+        with (
+            patch("src.agent.memory.OpenRouter") as mock_openrouter,
+            patch("src.agent.memory.db") as mock_db,
+        ):
+            mock_client = MagicMock()
+            mock_openrouter.return_value.__enter__.return_value = mock_client
+            mock_client.chat.send.return_value.choices[0].message.content = mock_raw_response
+            mock_db.get_all_fact_texts.return_value = []
+            mock_db.load_pinned_memory.return_value = []
+            mock_db.load_relevant_memory.return_value = []
+            mock_db.load_memory_index.return_value = MemoryIndex(
+                [{"fact_text": "User likes testing", "embedding": None}]
+            )
+            mock_db.embed_facts.return_value = [None, None]
+            mock_db.get_compaction_state.return_value = (0, "")
+
+            compact_memory(sample_history, 5, 3, "test-model", "sys", session_id="test-session")
+
+            mock_db.save_memory_fact.assert_called_once_with(
+                "User is new", "test-session", is_pinned=False, vector=None
+            )
 
     def test_compaction_handles_supersede_action(self, sample_history):
         """Compaction handles SUPERSEDE action by archiving old fact first."""
@@ -239,6 +305,10 @@ class TestCompactMemory:
             mock_client.chat.send.return_value = mock_response
 
             mock_db.get_all_fact_texts.return_value = ["User likes React"]
+            mock_db.embed_facts.return_value = [None]
+            mock_db.load_memory_index.return_value = MemoryIndex(
+                [{"fact_text": "User likes React", "embedding": None}]
+            )
             mock_db.load_pinned_memory.return_value = []
             mock_db.load_relevant_memory.return_value = []
             mock_db.get_compaction_state.return_value = (0, "")
@@ -253,7 +323,9 @@ class TestCompactMemory:
             )
 
             mock_db.delete_fact_by_text.assert_called_once_with("User likes React", replaced_by_text="User likes Vue")
-            mock_db.save_memory_fact.assert_called_once_with("User likes Vue", "test-session", is_pinned=False)
+            mock_db.save_memory_fact.assert_called_once_with(
+                "User likes Vue", "test-session", is_pinned=False, vector=None
+            )
 
     def test_compaction_failure_falls_back_to_sliding_window(self, sample_history):
         """When LLM call fails, fall back to returning just recent messages."""
