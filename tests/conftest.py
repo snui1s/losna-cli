@@ -9,7 +9,10 @@ from src.agent import db
 from src.agent import config
 
 @pytest.fixture(autouse=True, scope="session")
-def initialize_test_database():
-    """Initializes SQLite database tables before running the test suite."""
+def initialize_test_database(tmp_path_factory):
+    """Initializes a throwaway SQLite database so tests never touch the user's real chats."""
+    original = db.DB_PATH
+    db.DB_PATH = str(tmp_path_factory.mktemp("losna_db") / "test_agent_data.db")
     db.init_db()
     yield
+    db.DB_PATH = original

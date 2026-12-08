@@ -38,9 +38,9 @@
 
 ### Performance & UX
 
-- **Multi-Session Chat** — Manage multiple independent chat tabs backed by a local SQLite database (`agent_data.db`).
+- **Multi-Session Chat** — Manage multiple independent chat tabs backed by a local SQLite database (`~/.losna/agent_data.db`).
 - **Memory Compaction** — Automatically summarizes older context when history exceeds thresholds to preserve tokens and keep response times fast.
-- **Skill & Plugin System** — Add markdown instruction files to `./skills/` or install dynamic prompt plugins directly from GitHub via `/plugin add`.
+- **Skill & Plugin System** — Five built-in skills ship with the app; add your own markdown instruction files to `./skills/` (a project skill overrides a built-in one with the same name) or install dynamic prompt plugins directly from GitHub via `/plugin add`.
 
 ---
 
@@ -273,7 +273,7 @@ losna-cli/
 │       ├── usage_tracker.py # Token usage calculation & session cost accounting
 │       └── ui.py            # Terminal UI (prompt_toolkit, Rich markdown, spinners)
 ├── evals/                   # LLM evaluation datasets, metrics & benchmark runner
-├── skills/                  # Local project skill definitions
+├── src/agent/builtin_skills/ # Built-in skill definitions (bundled in the package)
 ├── tests/                   # Automated pytest suite (timeout, logger, tools, db)
 ├── install.ps1              # Windows installer
 ├── install.sh               # macOS/Linux installer

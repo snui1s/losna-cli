@@ -3,8 +3,11 @@ skills_loader.py — Loads project context and SKILL.md packages for system prom
 
 Two layers:
 1. README.md at project root — loaded in full as static context.
-2. skills/<name>/SKILL.md — only short descriptions are loaded upfront.
+2. <name>/SKILL.md — only short descriptions are loaded upfront.
    The full content is loaded on demand via read_skill() when requested.
+   Skills come from two places: the built-in set bundled inside the package
+   (builtin_skills/) and the project's ./skills/ folder. A project skill with
+   the same name overrides the built-in one.
 """
 
 import os
@@ -12,6 +15,39 @@ from . import config
 
 README_MAX_CHARS = 20000   # Cap so a giant README cannot overflow prompt
 SKILL_MAX_CHARS = 20000    # Cap for a single skill's full content when loaded
+
+
+def _builtin_skills_dir():
+    """Absolute path of the skills bundled with the package."""
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "builtin_skills")
+
+
+def _project_skills_dir():
+    """Absolute path of the current project's ./skills folder."""
+    return os.path.join(_project_root(), "skills")
+
+
+def find_skill_file(folder):
+    """
+    Returns the path of the SKILL.md inside a skill folder, matching the file
+    name case-insensitively (so SKILL.MD works on case-sensitive filesystems).
+    Returns None if the folder has no skill file.
+    """
+    exact = os.path.join(folder, "SKILL.md")
+    if os.path.isfile(exact):
+        return exact
+    try:
+        for entry in os.listdir(folder):
+            if entry.lower() == "skill.md" and os.path.isfile(os.path.join(folder, entry)):
+                return os.path.join(folder, entry)
+    except OSError:
+        pass
+    return None
+
+
+def _skill_roots():
+    """Skill directories in priority order (project overrides built-in)."""
+    return [_project_skills_dir(), _builtin_skills_dir()]
 
 
 def _project_root():
@@ -78,24 +114,29 @@ def _extract_description(content, skill_name):
 
 def list_skills():
     """
-    Scans skills/<name>/SKILL.md for every skill in the project workspace.
+    Scans <name>/SKILL.md in the project's ./skills folder and the built-in
+    skills bundled with the package. Project skills override built-in ones.
 
     Returns:
         list[dict]: List of skill dicts containing 'name', 'description', and 'path'.
     """
-    root = _project_root()
-    skills_dir = os.path.join(root, "skills")
+    found = {}
+    # Reversed so the higher-priority (project) root is written last and wins.
+    for skills_dir in reversed(_skill_roots()):
+        if not os.path.isdir(skills_dir):
+            continue
+        try:
+            entries = sorted(os.listdir(skills_dir))
+        except Exception as e:
+            print(f"  [Skills]: Could not scan skills directory ({e})")
+            continue
 
-    if not os.path.isdir(skills_dir):
-        return []
-
-    results = []
-    try:
-        for entry in sorted(os.listdir(skills_dir)):
+        for entry in entries:
             skill_folder = os.path.join(skills_dir, entry)
-            skill_file = os.path.join(skill_folder, "SKILL.md")
-
-            if not os.path.isdir(skill_folder) or not os.path.isfile(skill_file):
+            if not os.path.isdir(skill_folder):
+                continue
+            skill_file = find_skill_file(skill_folder)
+            if not skill_file:
                 continue
 
             try:
@@ -105,17 +146,13 @@ def list_skills():
                 print(f"  [Skills]: Could not read {skill_file} ({e})")
                 continue
 
-            description = _extract_description(content, entry)
-            results.append({
+            found[entry] = {
                 "name": entry,
-                "description": description,
-                "path": os.path.join("skills", entry, "SKILL.md")
-            })
-    except Exception as e:
-        print(f"  [Skills]: Could not scan skills directory ({e})")
-        return []
+                "description": _extract_description(content, entry),
+                "path": os.path.join("skills", entry, "SKILL.md"),
+            }
 
-    return results
+    return [found[name] for name in sorted(found)]
 
 
 def build_skills_prompt_block():
@@ -161,9 +198,6 @@ def read_skill(skill_name):
     if not names:
         return "Error: No valid skill name provided."
 
-    root = _project_root()
-    skills_dir = os.path.realpath(os.path.join(root, "skills"))
-
     results = []
     for name in names:
         if config.is_skill_disabled(name):
@@ -174,15 +208,26 @@ def read_skill(skill_name):
             results.append(f"Error: Invalid skill name '{name}'.")
             continue
 
-        skill_file = os.path.realpath(os.path.join(root, "skills", name, "SKILL.md"))
+        skill_file = None
+        blocked = False
+        for root_dir in _skill_roots():
+            base = os.path.realpath(root_dir)
+            candidate = find_skill_file(os.path.join(base, name))
+            if not candidate:
+                continue
+            candidate = os.path.realpath(candidate)
+            # Guard against path traversal / symlink tricks
+            if os.path.commonpath([base, candidate]) != base:
+                blocked = True
+                continue
+            skill_file = candidate
+            break
 
-        # Guard against path traversal / symlink tricks
-        if os.path.commonpath([skills_dir, skill_file]) != skills_dir:
-            results.append(f"Error: Security block! Invalid skill path for '{name}'.")
-            continue
-
-        if not os.path.isfile(skill_file):
-            results.append(f"Error: Skill '{name}' not found. Use one of the listed skill names.")
+        if not skill_file:
+            if blocked:
+                results.append(f"Error: Security block! Invalid skill path for '{name}'.")
+            else:
+                results.append(f"Error: Skill '{name}' not found. Use one of the listed skill names.")
             continue
 
         try:
