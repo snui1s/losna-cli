@@ -73,7 +73,7 @@ def compact_memory(conversation_history, max_active_messages, keep_recent, model
         list: The updated conversation history (compacted or not).
     """
     if len(conversation_history) > max_active_messages:
-        print("\n  [System]: Memory full. Triggering Compaction...")
+        print("\n  ℹ Memory full. Triggering Compaction...")
         
         messages_to_compact = conversation_history[:-keep_recent] if keep_recent > 0 else conversation_history
         recent_messages = conversation_history[-keep_recent:] if keep_recent > 0 else []
@@ -108,7 +108,7 @@ def compact_memory(conversation_history, max_active_messages, keep_recent, model
             combined_prompt += f"{msg['role'].upper()}: {msg.get('content') or ''}\n"
             
         try:
-            print("  [System]: Compacting context (summarizing + extracting memory via LLM)...")
+            print("  ℹ Compacting context (summarizing + extracting memory via LLM)...")
             compaction_start_time = time.time()
             
             from . import config
@@ -171,7 +171,7 @@ def compact_memory(conversation_history, max_active_messages, keep_recent, model
             )
 
             updated_history = [system_msg] + recent_messages
-            print(f"  [System]: Compaction complete in {compaction_duration:.2f}s. Context compressed.\n")
+            print(f"  ℹ Compaction complete in {compaction_duration:.2f}s. Context compressed.\n")
             return updated_history
             
         except Exception as e:

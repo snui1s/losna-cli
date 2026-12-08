@@ -18,6 +18,7 @@ from . import diff_utils
 from . import export_utils
 from . import mention_utils
 from .logger import read_recent_logs, clear_logs, get_log_path
+from . import ui
 from .ui import print_banner, print_session_header, print_recent_messages_preview
 
 # Set of all built-in slash commands (used to detect unknown commands vs skill commands)
@@ -141,55 +142,8 @@ def handle_slash_command(user_input, ctx):
 # ────────────────────────────────────────────────────────────────────
 
 def _cmd_help(ctx):
-    """Prints formatted help list of all available commands and installed skills."""
-    skills = ctx.get("skills", [])
-    print("\n=== Losna CLI Commands ===")
-    print("  /help          - Show this help menu of available commands")
-    print("  /sessions      - List all chat sessions (tabs) and see their IDs")
-    print("  /new <title>   - Start a new chat session (e.g. '/new Web Development')")
-    print("  /rename [id] <title> - Rename current or specified chat session (e.g. '/rename Bug Fix')")
-    print("  /switch <id>   - Switch to an existing chat session by its ID (e.g. '/switch 3')")
-    print("  /delete_session <id> - Delete an existing chat session by its ID")
-    print("  /history [id]  - View the chat logs and tool call history for a session (defaults to current)")
-    print("  /model         - View current OpenRouter model or switch to a new model ID")
-    print("  /key [openrouter|tavily] - View (masked) or change an API key")
-    print("  /readonly      - Toggle Read-Only Mode (blocks file modification & shell execution)")
-    print("  /diff [file|session] - View colored git diff for a file or session memory state")
-    print("  /enter2confirm - Toggle double-Enter requirement before sending prompts to AI")
-    print("  /pin <text>    - Pin a custom rule/fact to AI Core Memory (remembered forever across sessions)")
-    print("  /pins          - List all pinned Core Memory rules with their IDs")
-    print("  /unpin <id>    - Unpin/remove a Core Memory rule by ID")
-    print("  /export [path] - Export current chat session history to a Markdown document")
-    print("  /clear         - Clear terminal screen and re-render header banner")
-    print("  /ls [path]     - List directory files and folders in clean formatted view")
-    print("  /cd <path>     - Change working directory (supports '..', '~', and '-')")
-    print("  /init-ai       - Generate starter 'ai.txt' blueprint file for project")
-    print("  @<filepath>    - Attach local file content directly into AI context (e.g. '@README.md')")
-    print("  /max_tool_calls [n] - View or set max tool calls limit per turn (persisted in ~/.losnarc)")
-    print("  /timeout [n]   - View or set API & streaming timeout in seconds (persisted in ~/.losnarc)")
-    print("  /logs [errors|tail|path|clear] - View or manage error & activity logs (saved to ~/.losna/logs)")
-    print("  /plugin add <url> [--skill <name>] - Download and install a custom skill plugin from GitHub")
-    print("  /plugin remove <name> - Uninstall/remove a custom skill plugin from local project")
-    print("  /search <q>    - Search the web directly using Tavily (prompts for key if missing)")
-    print("  /usage         - Show token usage and estimated cost for this session")
-    print("  /exit, /quit   - Terminate the agent harness session")
-    if skills:
-        print("\n=== Skill Commands (loads skill prompt dynamically) ===")
-        for s in skills:
-            print(f"  /{s['name']:<14} - {s['description']}")
-
-    print("\n=== Command Usage Examples ===")
-    print("  @src/agent/main.py Summarize what this file does")
-    print("  /plugin add https://github.com/JuliusBrussee/caveman")
-    print("  /plugin add https://github.com/vercel-labs/agent-skills --skill vercel-react-best-practices")
-    print("  /plugin remove caveman")
-    print("  /pin Always write type hints for functions")
-    print("  /unpin 1")
-    print("  /max_tool_calls 50")
-    print("  /diff src/agent/main.py")
-    print("  /export ./exports/my_chat.md")
-    print("  /switch 3")
-    print()
+    """Prints the grouped help menu of all commands and installed skills."""
+    ui.print_help(ctx.get("skills", []))
     return True
 
 
@@ -279,28 +233,28 @@ def _cmd_rename(user_input, ctx):
             prompt_html = HTML(f'<ansicyan>Enter new title for session [{target_sid}]</ansicyan> <ansigray>(Press [Esc] to cancel)</ansigray>: ')
             res = ps.prompt(prompt_html)
             if res is None:
-                print(f"  {GRAY}[System]: Rename canceled.{RESET}\n")
+                print(f"  {GRAY}ℹ Rename canceled.{RESET}\n")
                 return True
             new_title = res.strip()
         except (EOFError, KeyboardInterrupt):
-            print(f"\n  {GRAY}[System]: Rename canceled.{RESET}\n")
+            print(f"\n  {GRAY}ℹ Rename canceled.{RESET}\n")
             return True
         except Exception:
             try:
                 new_title = input(f"Enter new title for session [{target_sid}]: ").strip()
             except (EOFError, KeyboardInterrupt):
-                print(f"\n  {GRAY}[System]: Rename canceled.{RESET}\n")
+                print(f"\n  {GRAY}ℹ Rename canceled.{RESET}\n")
                 return True
 
     if not new_title:
-        print(f"  {GRAY}[System]: Rename canceled (empty title).{RESET}\n")
+        print(f"  {GRAY}ℹ Rename canceled (empty title).{RESET}\n")
         return True
 
     success = db.rename_session(target_sid, new_title)
     if success:
         print(f"  {GREEN}✔{RESET} Renamed session {CYAN}[{target_sid}]{RESET} to {GREEN}'{new_title}'{RESET}\n")
     else:
-        print(f"  {RED}[Error]: Failed to rename session [{target_sid}].{RESET}\n")
+        print(f"  {RED}✖ Failed to rename session [{target_sid}].{RESET}\n")
     return True
 
 
@@ -410,27 +364,27 @@ def _cmd_plugin(user_input, ctx):
             except ValueError:
                 pass
 
-        print(f"  [System]: Attempting to install plugin...")
+        print(f"  ℹ Attempting to install plugin...")
         result_msg = plugin_manager.install_plugin(repo_url, skill_name)
         print(f"\n{result_msg}\n")
     elif len(parts) >= 2 and parts[1].lower() == "enable":
         if len(parts) >= 3:
             sk = parts[2].strip().lstrip("/")
             config.enable_skill(sk)
-            print(f"  \033[1;32m[System]: Skill '{sk}' is now ENABLED.\033[0m\n")
+            print(f"  \033[1;32mℹ Skill '{sk}' is now ENABLED.\033[0m\n")
         else:
             print("Usage: /plugin enable <skill_name>\n")
     elif len(parts) >= 2 and parts[1].lower() == "disable":
         if len(parts) >= 3:
             sk = parts[2].strip().lstrip("/")
             config.disable_skill(sk)
-            print(f"  \033[1;33m[System]: Skill '{sk}' is now DISABLED.\033[0m\n")
+            print(f"  \033[1;33mℹ Skill '{sk}' is now DISABLED.\033[0m\n")
         else:
             print("Usage: /plugin disable <skill_name>\n")
     elif len(parts) >= 2 and parts[1].lower() == "list":
         current_skills = skills_loader.list_skills()
         if not current_skills:
-            print("  [System]: No plugins/skills are currently installed.\n")
+            print("  ℹ No plugins/skills are currently installed.\n")
         else:
             print("=== Installed Plugins/Skills ===")
             for idx, s in enumerate(current_skills, start=1):
@@ -444,7 +398,7 @@ def _cmd_plugin(user_input, ctx):
         if not skill_to_remove:
             current_skills = skills_loader.list_skills()
             if not current_skills:
-                print("  [System]: No plugins/skills are currently installed.\n")
+                print("  ℹ No plugins/skills are currently installed.\n")
                 return True
 
             print("\nInstalled Plugins/Skills:")
@@ -464,7 +418,7 @@ def _cmd_plugin(user_input, ctx):
                 print("Operation canceled.\n")
                 return True
 
-        print(f"  [System]: Attempting to remove plugin '{skill_to_remove}'...")
+        print(f"  ℹ Attempting to remove plugin '{skill_to_remove}'...")
         result_msg = plugin_manager.remove_plugin(skill_to_remove)
         print(f"\n{result_msg}\n")
     else:
@@ -559,7 +513,7 @@ def _cmd_readonly(user_input, ctx):
     GREEN = "\033[1;32m"
     RESET = "\033[0m"
     status_text = f"{CYAN}ENABLED (Read-Only Mode){RESET}" if config.READ_ONLY_MODE else f"{GREEN}DISABLED (Full Access){RESET}"
-    print(f"  [System]: Read-Only Mode is now {status_text}\n")
+    print(f"  ℹ Read-Only Mode is now {status_text}\n")
 
     _refresh_system_prompt(ctx)
     return True
@@ -597,14 +551,14 @@ def _cmd_enter2confirm(user_input):
     GREEN = "\033[1;32m"
     RESET = "\033[0m"
     status_text = f"{CYAN}ENABLED (Press Enter 2x to send){RESET}" if config.ENTER_2_CONFIRM else f"{GREEN}DISABLED (Single Enter to send){RESET}"
-    print(f"  [System]: Double-Enter Confirmation is now {status_text}\n")
+    print(f"  ℹ Double-Enter Confirmation is now {status_text}\n")
     return True
 
 
 def _cmd_pins():
     pinned_items = db.load_pinned_memory_with_ids()
     if not pinned_items:
-        print("  [System]: No pinned Core Memory rules found.\n")
+        print("  ℹ No pinned Core Memory rules found.\n")
     else:
         print("=== Pinned Core Memory Rules ===")
         for item in pinned_items:
@@ -618,7 +572,7 @@ def _cmd_usage(ctx):
     if tracker:
         print(tracker.format_summary())
     else:
-        print("  [System]: Usage tracking not available.\n")
+        print("  ℹ Usage tracking not available.\n")
     return True
 
 
@@ -630,7 +584,7 @@ def _cmd_pin(user_input, ctx):
         return True
     db.save_memory_fact(rule_text, source_session_id=ctx["session_id"], is_pinned=True)
     _refresh_system_prompt(ctx)
-    print(f"  [System]: Pinned to Core Memory: '{rule_text}'\n")
+    print(f"  ℹ Pinned to Core Memory: '{rule_text}'\n")
     return True
 
 
@@ -643,9 +597,9 @@ def _cmd_unpin(user_input, ctx):
     success = db.delete_pinned_fact(target)
     if success:
         _refresh_system_prompt(ctx)
-        print(f"  [System]: Successfully unpinned Core Memory item [{target}]\n")
+        print(f"  ℹ Successfully unpinned Core Memory item [{target}]\n")
     else:
-        print(f"  [System]: Could not find pinned Core Memory item matching '{target}'\n")
+        print(f"  ℹ Could not find pinned Core Memory item matching '{target}'\n")
     return True
 
 
@@ -654,9 +608,9 @@ def _cmd_export(user_input, ctx):
     path_arg = parts[1].strip() if len(parts) > 1 else None
     success, result_path = export_utils.export_session_to_markdown(ctx["session_id"], custom_filepath=path_arg)
     if success:
-        print(f"  [System]: Successfully exported chat session to: {result_path}\n")
+        print(f"  ℹ Successfully exported chat session to: {result_path}\n")
     else:
-        print(f"  [System]: Export failed - {result_path}\n")
+        print(f"  ℹ Export failed - {result_path}\n")
     return True
 
 
@@ -673,13 +627,13 @@ def _cmd_max_tool_calls(user_input):
             new_val = int(parts[1])
             if new_val > 0:
                 config.set_max_tool_calls(new_val)
-                print(f"  [System]: MAX_TOOL_CALLS limit updated and persisted to {new_val}\n")
+                print(f"  ℹ MAX_TOOL_CALLS limit updated and persisted to {new_val}\n")
             else:
                 print("Error: Please provide a positive integer greater than 0.\n")
         else:
             print("Error: Please provide a positive integer greater than 0.\n")
     else:
-        print(f"  [System]: Current MAX_TOOL_CALLS limit: {config.MAX_TOOL_CALLS}\n")
+        print(f"  ℹ Current MAX_TOOL_CALLS limit: {config.MAX_TOOL_CALLS}\n")
     return True
 
 
@@ -690,20 +644,20 @@ def _cmd_timeout(user_input):
             new_val = int(parts[1])
             if new_val >= 5:
                 config.set_api_timeout(new_val)
-                print(f"  [System]: API_TIMEOUT updated and persisted to {new_val}s\n")
+                print(f"  ℹ API_TIMEOUT updated and persisted to {new_val}s\n")
             else:
                 print("Error: Please provide a timeout of at least 5 seconds.\n")
         else:
             print("Error: Please provide a valid positive integer for timeout in seconds.\n")
     else:
-        print(f"  [System]: Current API_TIMEOUT: {config.API_TIMEOUT}s\n")
+        print(f"  ℹ Current API_TIMEOUT: {config.API_TIMEOUT}s\n")
     return True
 
 
 def _cmd_init_ai():
     target_path = os.path.join(os.getcwd(), "ai.txt")
     if os.path.exists(target_path):
-        print(f"  [System]: 'ai.txt' already exists at {target_path}\n")
+        print(f"  ℹ 'ai.txt' already exists at {target_path}\n")
         return True
 
     folder_name = os.path.basename(os.getcwd())
@@ -723,7 +677,7 @@ Briefly describe what this project does and key goals.
     try:
         with open(target_path, "w", encoding="utf-8") as f:
             f.write(starter_content)
-        print(f"  \033[1;32m[System]: Successfully created 'ai.txt' blueprint at: {target_path}\033[0m\n")
+        print(f"  \033[1;32mℹ Successfully created 'ai.txt' blueprint at: {target_path}\033[0m\n")
     except Exception as e:
         print(f"Error creating ai.txt: {e}\n")
     return True
@@ -795,7 +749,7 @@ def _cmd_cd(user_input):
         os.chdir(abs_target)
         rel_path = os.path.relpath(abs_target, config.PROJECT_ROOT).replace("\\", "/")
         display_path = "." if rel_path == "." else f"./{rel_path}"
-        print(f"  \033[1;32m[System]: Changed working directory to: {display_path}\033[0m  ({abs_target})\n")
+        print(f"  \033[1;32mℹ Changed working directory to: {display_path}\033[0m  ({abs_target})\n")
     except Exception as e:
         print(f"Error changing directory: {e}\n")
     return True
@@ -835,24 +789,24 @@ def _cmd_skill(user_input, ctx):
         # Handle direct toggle subcommands: /<skill> off|disable|on|enable|status
         if sub_arg in ["off", "disable", "disabled", "0"]:
             config.disable_skill(skill["name"])
-            print(f"  \033[1;33m[System]: Skill '{skill['name']}' is now DISABLED.\033[0m\n")
+            print(f"  \033[1;33mℹ Skill '{skill['name']}' is now DISABLED.\033[0m\n")
             return True
         elif sub_arg in ["on", "enable", "enabled", "1"]:
             config.enable_skill(skill["name"])
-            print(f"  \033[1;32m[System]: Skill '{skill['name']}' is now ENABLED.\033[0m\n")
+            print(f"  \033[1;32mℹ Skill '{skill['name']}' is now ENABLED.\033[0m\n")
             return True
         elif sub_arg in ["status"]:
             status_str = "\033[1;31mDISABLED\033[0m" if config.is_skill_disabled(skill["name"]) else "\033[1;32mENABLED\033[0m"
-            print(f"  [System]: Skill '{skill['name']}' is currently {status_str}.\n")
+            print(f"  ℹ Skill '{skill['name']}' is currently {status_str}.\n")
             return True
 
         # If skill is disabled, block execution
         if config.is_skill_disabled(skill["name"]):
-            print(f"  \033[1;31m[System]: Skill '{skill['name']}' is currently DISABLED.\033[0m")
+            print(f"  \033[1;31mℹ Skill '{skill['name']}' is currently DISABLED.\033[0m")
             print(f"  Type '/{skill['name']} on' or '/plugin enable {skill['name']}' to enable it.\n")
             return True
 
-        print(f"  [System]: Invoking skill '{skill['name']}'...")
+        print(f"  ℹ Invoking skill '{skill['name']}'...")
         skill_content = skills_loader.read_skill(skill["name"])
 
         ctx["conversation_history"].append({
@@ -867,7 +821,7 @@ def _cmd_skill(user_input, ctx):
         ctx["is_skill_cmd"] = True
         return False  # Fall through to agent loop
     else:
-        print(f"  [System]: Unknown slash command '/{cmd_name}'. Type '/help' to see available commands.\n")
+        print(f"  ℹ Unknown slash command '/{cmd_name}'. Type '/help' to see available commands.\n")
         return True
 
 

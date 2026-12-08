@@ -91,7 +91,7 @@ def main():
             attachments = mention_utils.load_file_attachments(mentioned_files)
             mention_block = mention_utils.build_mention_prompt_block(attachments)
             for att in attachments:
-                print(f"  \033[1;36m[System]: Attached context from @{att['path']}\033[0m")
+                print(f"  \033[1;36mℹ Attached context from @{att['path']}\033[0m")
 
             conversation_history.append({
                 "role": "system",
